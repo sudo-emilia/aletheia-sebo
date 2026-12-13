@@ -66,16 +66,8 @@ class EsqueciSenhaEntrada(BaseModel):
     email: Email
 
 
-class SimulacaoEmail(BaseModel):
-    para: str
-    assunto: str
-    link: str
-
-
 class EsqueciSenhaSaida(BaseModel):
     mensagem: str
-    # Conteúdo do e-mail de redefinição, exibido na tela enquanto não há envio real
-    simulacao_email: SimulacaoEmail | None = None
 
 
 class RedefinirSenhaEntrada(BaseModel):

@@ -203,6 +203,63 @@ services:
     volumes:
       - uploads:/dados/uploads
 
+  # Serviço de notificações: consome a fila "notificacoes", guarda o histórico
+  # de cada usuário e entrega os avisos em tempo real pelo WebSocket
+  notificacoes:
+    build: ./services/notificacoes
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: notificacoes
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JWT_SEGREDO: ${JWT_SEGREDO}
+      TZ: ${TZ}
+
+  # Serviço de e-mail: consome a fila "email" e envia por SMTP para o Mailpit
+  email:
+    build: ./services/email
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: email
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      SITE_URL: ${SITE_URL:-http://localhost}
+      TZ: ${TZ}
+
+  # Servidor de e-mail de teste: recebe as mensagens por SMTP e as exibe
+  # numa caixa de entrada web, sem entregá-las a endereços reais
+  mailpit:
+    image: axllent/mailpit:latest
+    restart: always
+    environment:
+      MP_MAX_MESSAGES: 500
+      TZ: ${TZ}
+    ports:
+      # Caixa de entrada web, publicada apenas no host local
+      - "127.0.0.1:8025:8025"
+
 volumes:
   mysql_dados:
   rabbitmq_dados:

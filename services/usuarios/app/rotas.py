@@ -21,12 +21,11 @@ from .esquemas import (
     Papel,
     PerfilEntrada,
     RedefinirSenhaEntrada,
-    SimulacaoEmail,
     TokenSaida,
     TrocaSenhaEntrada,
     UsuarioSaida,
 )
-from .modelos import Usuario
+from .modelos import EventoSaida, Usuario
 from .seguranca import conferir_senha, criar_token, exigir_admin, gerar_hash, usuario_do_token
 
 router = APIRouter()
@@ -133,13 +132,17 @@ async def esqueci_senha(
 ):
     """Gera um código de redefinição, guardado no Redis com tempo de vida.
 
-    Sem servidor de e-mail, o conteúdo da mensagem volta na resposta
-    (`simulacao_email`) para ser exibido na tela.
+    O e-mail com o link é enviado pelo serviço de e-mail: aqui é gravado o
+    evento `usuario.senha_esqueci` (somente com o id do usuário). O código não
+    vai no evento; o serviço de e-mail o lê do Redis na hora do envio.
+    A resposta é a mesma exista ou não a conta, para não revelar e-mails cadastrados.
     """
-    mensagem = "Se houver uma conta com este e-mail, enviamos um link para criar uma nova senha."
+    resposta = EsqueciSenhaSaida(
+        mensagem="Se houver uma conta com este e-mail, enviamos um link para criar uma nova senha."
+    )
     usuario = await buscar_por_email(sessao, entrada.email)
     if usuario is None:
-        return EsqueciSenhaSaida(mensagem=mensagem)
+        return resposta
 
     codigo = secrets.token_urlsafe(32)
     try:
@@ -154,14 +157,12 @@ async def esqueci_senha(
     except RedisError as erro:
         raise rc.indisponivel(erro)
 
-    return EsqueciSenhaSaida(
-        mensagem=mensagem,
-        simulacao_email=SimulacaoEmail(
-            para=usuario.email,
-            assunto="Aletheia — Sebo: redefinição de senha",
-            link=f"/redefinir-senha.html?codigo={codigo}",
-        ),
-    )
+    sessao.add(EventoSaida(
+        tipo="usuario.senha_esqueci",
+        dados={"usuario_id": usuario.id, "destinatario": "usuario"},
+    ))
+    await sessao.commit()
+    return resposta
 
 
 @router.post("/senha/redefinir", status_code=204, tags=["Senha"])

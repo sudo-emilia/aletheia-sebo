@@ -106,21 +106,50 @@ aletheia-sebo/
 │   │       ├── modelos.py    # Tabelas
 │   │       ├── esquemas.py   # Formatos de entrada e saída
 │   │       └── config.py     # Variáveis de ambiente
-│   └── trocas/               # Microserviço de trocas (FastAPI)
+│   ├── trocas/               # Microserviço de trocas (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e início do retransmissor de eventos
+│   │       ├── rotas.py      # Endpoints da API
+│   │       ├── regras.py     # Proposta, negociação, recebimento e crédito
+│   │       ├── eventos.py    # Outbox e publicação no RabbitMQ
+│   │       ├── fotos.py      # Recebimento das fotos dos livros
+│   │       ├── redis_cliente.py # Reserva do livro escolhido na troca
+│   │       ├── frete.py      # Tabela de frete por região
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de entrada e saída
+│   │       └── config.py     # Variáveis de ambiente
+│   ├── notificacoes/         # Microserviço de notificações (FastAPI + WebSocket)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e início do consumidor da fila
+│   │       ├── rotas.py      # WebSocket e histórico de notificações
+│   │       ├── consumidor.py # Consumo da fila no RabbitMQ, com reconexão
+│   │       ├── processamento.py # Gravação do histórico e envio em tempo real
+│   │       ├── textos.py     # Texto de cada notificação
+│   │       ├── conexoes.py   # Conexões WebSocket abertas, por usuário
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de saída
+│   │       └── config.py     # Variáveis de ambiente
+│   └── email/                # Microserviço de e-mail (FastAPI + SMTP)
 │       ├── Dockerfile
 │       ├── requirements.txt
 │       └── app/
-│           ├── main.py       # Aplicação e início do retransmissor de eventos
-│           ├── rotas.py      # Endpoints da API
-│           ├── regras.py     # Proposta, negociação, recebimento e crédito
-│           ├── eventos.py    # Outbox e publicação no RabbitMQ
-│           ├── fotos.py      # Recebimento das fotos dos livros
-│           ├── redis_cliente.py # Reserva do livro escolhido na troca
-│           ├── frete.py      # Tabela de frete por região
-│           ├── autenticacao.py # Verificação do token JWT
+│           ├── main.py       # Aplicação e início do consumidor da fila
+│           ├── rotas.py      # Estado e estatísticas dos envios
+│           ├── consumidor.py # Consumo da fila no RabbitMQ, com reconexão
+│           ├── processamento.py # Deduplicação, montagem e envio
+│           ├── textos.py     # Conteúdo dos e-mails (texto e HTML)
+│           ├── envio.py      # Envio por SMTP
+│           ├── redis_cliente.py # Leitura do código de redefinição de senha
 │           ├── banco.py      # Conexão com o MySQL
 │           ├── modelos.py    # Tabelas
-│           ├── esquemas.py   # Formatos de entrada e saída
 │           └── config.py     # Variáveis de ambiente
 ├── frontend/                 # HTML, CSS e JavaScript do site
 └── README.md
@@ -135,13 +164,16 @@ aletheia-sebo/
 | `usuarios` | Cadastro, login, perfil, redefinição de senha e contas de administrador; emite os tokens JWT |
 | `pedidos-1`, `pedidos-2` | Duas réplicas do serviço de pedidos: carrinho, reservas, endereços, frete e compra |
 | `trocas` | Propostas de troca, negociação, crédito na loja e publicação dos eventos no RabbitMQ |
+| `notificacoes` | Consome a fila `notificacoes`, guarda o histórico de cada usuário e entrega os avisos em tempo real pelo WebSocket |
+| `email` | Consome a fila `email` e envia os e-mails aos clientes por SMTP |
+| `mailpit` | Servidor de e-mail de teste: recebe os e-mails enviados e os exibe numa caixa de entrada web |
 | `mysql` | Banco de dados oficial, com os dados permanentes |
 | `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks, códigos de redefinição de senha) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
 
 O volume `uploads` guarda as fotos enviadas pelos usuários: o serviço de trocas grava, e o Nginx entrega em `/uploads/`.
 
-Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ é publicado apenas no host local (`127.0.0.1`), nunca na internet.
+Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ e a caixa de entrada do Mailpit são publicados apenas no host local (`127.0.0.1`), nunca na internet.
 
 ### Réplicas e balanceamento de carga
 
@@ -213,7 +245,7 @@ sequenceDiagram
 - **Senhas:** guardadas apenas como hash **bcrypt**. Quando o e-mail não existe, o login executa a mesma verificação com um hash fictício, para que o tempo de resposta não revele quais contas existem.
 - **Papéis:** o visitante navega sem login; o cliente compra, troca e usa a lista de desejos; o administrador acessa o painel. As rotas de escrita do catálogo exigem o papel `admin`.
 - **Administrador inicial:** criado pelo serviço `usuarios` na primeira inicialização, com `ADMIN_NOME`, `ADMIN_EMAIL` e `ADMIN_SENHA` do `.env`. Não existe cadastro público de administrador: novos administradores são criados por um administrador, e a conta registra quem a criou (`criado_por`).
-- **Esqueci minha senha:** gera um código aleatório guardado no Redis por 15 minutos (`usuarios:redefinicao:codigo:{codigo}`). Um novo pedido invalida o código anterior, e o código é lido e apagado na mesma operação (`GETDEL`), por isso vale uma única vez. Sem servidor de e-mail, o conteúdo da mensagem volta na resposta (`simulacao_email`) para ser exibido na tela.
+- **Esqueci minha senha:** gera um código aleatório guardado no Redis por 15 minutos (`usuarios:redefinicao:codigo:{codigo}`). Um novo pedido invalida o código anterior, e o código é lido e apagado na mesma operação (`GETDEL`), por isso vale uma única vez. O link chega por e-mail (ver [E-mails](#e-mails-mailpit)); a resposta é a mesma exista ou não a conta, para não revelar quais e-mails estão cadastrados.
 
 ### API de usuários
 
@@ -352,8 +384,9 @@ flowchart LR
 
 - **RabbitMQ fora do ar:** a decisão é gravada normalmente e o evento aguarda no MySQL; quando o RabbitMQ volta, o retransmissor publica tudo, em ordem. Nenhum evento é publicado para uma alteração que foi desfeita.
 - **Filas duráveis:** `notificacoes` e `email` guardam as mensagens (persistentes) até serem consumidas, mesmo que o consumidor esteja parado.
-- **Pelo menos uma vez:** cada mensagem leva o id do evento (`message_id`), para que um consumidor ignore uma repetição.
-- **Roteamento:** exchange do tipo *topic*; a chave é o tipo do evento, e as duas filas recebem `troca.#`, `credito.#` e `pedido.#`.
+- **Pelo menos uma vez:** cada mensagem leva o id do evento (`message_id`), e os consumidores ignoram uma repetição (ver abaixo).
+- **Roteamento:** exchange do tipo *topic*; a chave é o tipo do evento. As duas filas recebem `troca.#`, `credito.#` e `pedido.#`; a fila `email` recebe também `usuario.#`.
+- **Outros serviços:** os serviços de pedidos e de usuários gravam os seus eventos na mesma tabela `eventos_saida`, e o retransmissor publica todos.
 
 | Evento | Quando |
 |---|---|
@@ -365,6 +398,71 @@ flowchart LR
 | `troca.concluida` | Troca encerrada |
 | `pedido.criado`, `pedido.status` | Compra finalizada e mudança de status |
 | `produto.cadastrado` | Livro recebido adicionado ao acervo |
+| `usuario.senha_esqueci` | Pedido de redefinição de senha (somente para o e-mail) |
+
+### Consumidores: notificações e e-mail
+
+Um mesmo evento é consumido por **dois serviços independentes**, cada um com a sua fila: `notificacoes` avisa no navegador, e `email` envia o e-mail. Se um deles estiver parado, as mensagens dele esperam na fila, e o outro continua funcionando.
+
+```mermaid
+flowchart LR
+    EX{{aletheia.eventos}} --> Q1[[fila notificacoes]] --> NO[notificacoes]
+    EX --> Q2[[fila email]] --> EM[email]
+    NO -->|histórico| DB[(MySQL)]
+    NO -->|WebSocket| B[Navegador]
+    EM -->|registro do envio| DB
+    EM -->|SMTP| MP[Mailpit]
+```
+
+- **Confirmação manual (ack):** a mensagem só sai da fila depois de processada. Se o processamento falha (MySQL ou servidor de e-mail fora do ar), ela volta para a fila (*nack* com *requeue*) e é tentada de novo depois de 3 segundos. Uma mensagem malformada é descartada.
+- **Uma por vez:** cada consumidor recebe uma mensagem por vez (`prefetch_count = 1`), então os avisos de uma troca chegam na ordem em que aconteceram.
+- **Deduplicação:** as notificações têm chave única (`evento_id`, `usuario_id`) e os e-mails enviados ficam em `emails_enviados`, com `evento_id` único. Um evento entregue de novo pelo RabbitMQ não gera um segundo aviso nem um segundo e-mail.
+- **Reconexão:** se o RabbitMQ cai, os consumidores tentam reconectar a cada 3 segundos e retomam o consumo das filas.
+- **Topologia:** os dois serviços declaram a exchange, as filas e as ligações ao iniciar, do mesmo jeito que o retransmissor; a ordem em que os containers sobem não importa.
+
+### Notificações em tempo real (WebSocket)
+
+O navegador do usuário logado mantém uma conexão WebSocket com o serviço de notificações, em `/api/notificacoes/ws`. O Nginx faz a troca de protocolo (cabeçalhos `Upgrade` e `Connection`) e mantém a conexão aberta.
+
+```mermaid
+sequenceDiagram
+    participant B as Navegador
+    participant N as Nginx
+    participant NO as notificacoes
+    participant MQ as RabbitMQ
+    B->>N: GET /api/notificacoes/ws (Upgrade: websocket)
+    N->>NO: conexão WebSocket
+    B->>NO: {"token": "JWT"}
+    NO-->>B: {"tipo": "conectado", "nao_lidas": 2}
+    MQ->>NO: evento troca.aceita
+    NO->>NO: grava no histórico (MySQL)
+    NO-->>B: {"tipo": "notificacao", "notificacao": {...}, "nao_lidas": 3}
+```
+
+- **Autenticação:** depois de abrir a conexão, o navegador envia o token JWT como primeira mensagem. O token não vai na URL, para não aparecer nos logs de acesso. Sem token válido em 5 segundos, a conexão é fechada com o código `4401`.
+- **Destinatários:** o campo `destinatario` do evento indica quem recebe: o cliente dono da troca ou do pedido, ou todos os administradores (nova proposta, contraproposta ou cancelamento feitos pelo cliente).
+- **Várias abas:** cada aviso é enviado a todas as conexões abertas do usuário. Ao marcar uma notificação como lida, o contador do sino é atualizado nas outras abas.
+- **Histórico:** toda notificação é gravada na tabela `notificacoes`, mesmo sem o usuário conectado; ela aparece no sino quando ele voltar ao site.
+- **Instância única:** as conexões WebSocket ficam na memória do serviço, por isso ele roda em um único container. Se ele reiniciar, o navegador reconecta e o histórico continua no MySQL.
+
+Mensagens enviadas ao navegador:
+
+| `tipo` | Conteúdo |
+|---|---|
+| `conectado` | Nome do usuário e total de não lidas |
+| `notificacao` | A notificação (título, mensagem, item relacionado) e o total de não lidas |
+| `nao_lidas` | Total de não lidas, depois de uma leitura em outra aba |
+| `pong` | Resposta ao texto `ping` enviado pelo navegador |
+
+### E-mails (Mailpit)
+
+O serviço `email` envia os e-mails por SMTP para o **Mailpit**, um servidor de e-mail de teste. As mensagens são enviadas de verdade, mas ficam numa caixa de entrada web (`http://localhost:8025`) e não chegam a endereços reais.
+
+- **Destinatário:** somente o cliente (os administradores recebem os avisos pelo painel). O nome e o e-mail vêm da tabela `usuarios`.
+- **Quando:** pedido confirmado, pedido em separação e enviado; contraproposta, aceite, recusa e cancelamento da troca pelo sebo, livro recebido, crédito liberado e troca concluída; redefinição de senha.
+- **Formato:** HTML com a identidade visual do sebo, mais uma versão em texto simples. Os links usam `SITE_URL`, o endereço público do site.
+- **Redefinição de senha:** o evento `usuario.senha_esqueci` leva apenas o id do usuário. O serviço de e-mail lê o código no Redis (`usuarios:redefinicao:usuario:{id}`) na hora do envio, então o código nunca é gravado no MySQL nem passa pela fila. Se o código já expirou, o e-mail não é enviado.
+- **Mailpit fora do ar:** os e-mails esperam na fila `email` e são enviados quando ele voltar.
 
 ### API de trocas
 
@@ -387,6 +485,21 @@ Documentação interativa (Swagger): `http://localhost/api/trocas/docs`
 | POST | `/api/trocas/admin/trocas/{id}/catalogo` | admin | Cadastra o livro recebido no acervo |
 | GET | `/api/trocas/eventos/estatisticas` | público | Conexão com o RabbitMQ e eventos pendentes |
 | GET | `/api/trocas/saude` | público | Estado do serviço e das dependências |
+
+### API de notificações e de e-mail
+
+Documentação interativa (Swagger): `http://localhost/api/notificacoes/docs` e `http://localhost/api/email/docs`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| WebSocket | `/api/notificacoes/ws` | login (token na 1ª mensagem) | Avisos em tempo real |
+| GET | `/api/notificacoes/notificacoes` | login | Histórico do usuário, com o total de não lidas |
+| POST | `/api/notificacoes/notificacoes/{id}/lida` | login | Marca uma notificação como lida |
+| POST | `/api/notificacoes/notificacoes/lidas` | login | Marca todas como lidas |
+| GET | `/api/notificacoes/estatisticas` | público | Conexão com o RabbitMQ, mensagens tratadas e conexões abertas |
+| GET | `/api/notificacoes/saude` | público | Estado do serviço e das dependências |
+| GET | `/api/email/estatisticas` | público | Conexão com o RabbitMQ, mensagens tratadas e e-mails enviados |
+| GET | `/api/email/saude` | público | Estado do serviço, do MySQL, do Redis e do SMTP |
 
 ### API do catálogo
 
@@ -417,6 +530,7 @@ Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disp
 | Redis | Cache e estado compartilhado temporário |
 | RabbitMQ | Eventos assíncronos entre os microserviços |
 | WebSockets | Notificações em tempo real no navegador |
+| Mailpit | Servidor de e-mail de teste (SMTP e caixa de entrada web) |
 | JWT (PyJWT) + bcrypt | Autenticação sem sessão no servidor; senhas guardadas como hash |
 | Docker + Docker Compose | Execução de todo o ambiente com um comando |
 | HTML, CSS, JavaScript e Bootstrap | Front-end |
@@ -428,7 +542,7 @@ Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disp
 
 Requisitos: Docker e Docker Compose.
 
-O arquivo `.env.example` lista as variáveis de ambiente usadas pelo sistema. A partir dele é criado o `.env`, com as senhas definitivas, que não é versionado. Entre elas estão o segredo dos tokens (`JWT_SEGREDO`, com pelo menos 32 caracteres, por exemplo gerado com `openssl rand -hex 32`) e o login do administrador inicial (`ADMIN_NOME`, `ADMIN_EMAIL`, `ADMIN_SENHA`).
+O arquivo `.env.example` lista as variáveis de ambiente usadas pelo sistema. A partir dele é criado o `.env`, com as senhas definitivas, que não é versionado. Entre elas estão o segredo dos tokens (`JWT_SEGREDO`, com pelo menos 32 caracteres, por exemplo gerado com `openssl rand -hex 32`) o login do administrador inicial (`ADMIN_NOME`, `ADMIN_EMAIL`, `ADMIN_SENHA`) e o endereço público do site usado nos links dos e-mails (`SITE_URL`).
 
 ```bash
 cp .env.example .env
@@ -446,7 +560,10 @@ Endereços:
 | http://localhost/api/usuarios/docs | Documentação da API de usuários |
 | http://localhost/api/pedidos/docs | Documentação da API de pedidos |
 | http://localhost/api/trocas/docs | Documentação da API de trocas |
+| http://localhost/api/notificacoes/docs | Documentação da API de notificações |
+| http://localhost/api/email/docs | Documentação do serviço de e-mail |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
+| http://localhost:8025 | Caixa de entrada do Mailpit (e-mails enviados pelo sistema) |
 
 Comandos úteis:
 
@@ -510,6 +627,29 @@ docker compose exec rabbitmq rabbitmqctl list_queues name messages
 docker compose stop rabbitmq
 curl -s http://localhost/api/trocas/eventos/estatisticas   # "pendentes" aumenta a cada decisão
 docker compose start rabbitmq                              # os pendentes são publicados
+```
+
+Verificação das notificações em tempo real, no console do navegador (F12) com o site aberto em `http://localhost` e o token de um usuário:
+
+```javascript
+const ws = new WebSocket(`ws://${location.host}/api/notificacoes/ws`);
+ws.onopen = () => ws.send(JSON.stringify({ token: "TOKEN_DO_USUARIO" }));
+ws.onmessage = (e) => console.log(JSON.parse(e.data));
+```
+
+Cada decisão de troca ou mudança de status de pedido daquele usuário aparece no console na hora.
+
+Verificação dos e-mails e da fila `email`:
+
+```bash
+# Mensagens tratadas por cada consumidor
+curl -s http://localhost/api/notificacoes/estatisticas
+curl -s http://localhost/api/email/estatisticas
+
+# Com o Mailpit parado, os e-mails esperam na fila; ao religar, são enviados
+docker compose stop mailpit
+docker compose exec rabbitmq rabbitmqctl list_queues name messages   # "email" acumula
+docker compose start mailpit
 ```
 
 ### 6.2. Deploy na AWS

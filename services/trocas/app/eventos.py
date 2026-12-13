@@ -14,6 +14,11 @@ evento (message_id), para que os consumidores ignorem repetições.
 
 Topologia: exchange `aletheia.eventos` (topic) e as filas duráveis
 `notificacoes` e `email`, que guardam as mensagens até serem consumidas.
+Os serviços de notificações e de e-mail declaram a mesma topologia, então
+ela existe qualquer que seja o serviço que sobe primeiro.
+
+A tabela `eventos_saida` também recebe eventos de outros serviços (pedidos
+e usuários); este retransmissor publica todos.
 """
 
 import asyncio
@@ -34,7 +39,7 @@ log = logging.getLogger("uvicorn.error")
 EXCHANGE = "aletheia.eventos"
 FILAS = {
     "notificacoes": ["troca.#", "credito.#", "pedido.#"],
-    "email": ["troca.#", "credito.#", "pedido.#"],
+    "email": ["troca.#", "credito.#", "pedido.#", "usuario.#"],
 }
 LOTE = 50
 
