@@ -1,5 +1,6 @@
 """Configuração do serviço, lida das variáveis de ambiente."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -21,6 +22,9 @@ class Configuracao(BaseSettings):
 
     # Tempo de vida das entradas do cache, em segundos
     cache_ttl: int = 300
+
+    # Segredo compartilhado com o serviço de usuários, usado para conferir o JWT
+    jwt_segredo: str = Field(min_length=32)
 
 
 config = Configuracao()

@@ -18,6 +18,7 @@ x-catalogo-ambiente: &catalogo-ambiente
   REDIS_HOST: redis
   REDIS_PASSWORD: ${REDIS_PASSWORD}
   CACHE_TTL: ${CACHE_TTL:-300}
+  JWT_SEGREDO: ${JWT_SEGREDO}
   TZ: ${TZ}
 
 services:
@@ -104,6 +105,30 @@ services:
     environment:
       <<: *catalogo-ambiente
       SERVIDOR_NOME: catalogo-3
+
+  # Serviço de usuários: cadastro, login (JWT) e perfil
+  usuarios:
+    build: ./services/usuarios
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: usuarios
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_SEGREDO: ${JWT_SEGREDO}
+      JWT_EXPIRACAO_HORAS: ${JWT_EXPIRACAO_HORAS:-24}
+      ADMIN_NOME: ${ADMIN_NOME:-Administrador}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_SENHA: ${ADMIN_SENHA}
+      TZ: ${TZ}
 
 volumes:
   mysql_dados:

@@ -67,13 +67,26 @@ aletheia-sebo/
 ├── mysql/
 │   └── init/                 # Tabelas e acervo inicial, criados com o banco
 ├── services/
-│   └── catalogo/             # Microserviço de catálogo (FastAPI)
+│   ├── catalogo/             # Microserviço de catálogo (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
+│   │       ├── rotas.py      # Endpoints da API
+│   │       ├── cache.py      # Cache-aside no Redis
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de entrada e saída
+│   │       └── config.py     # Variáveis de ambiente
+│   └── usuarios/             # Microserviço de usuários (FastAPI)
 │       ├── Dockerfile
 │       ├── requirements.txt
 │       └── app/
-│           ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
+│           ├── main.py       # Aplicação e criação do administrador inicial
 │           ├── rotas.py      # Endpoints da API
-│           ├── cache.py      # Cache-aside no Redis
+│           ├── seguranca.py  # Senhas (bcrypt) e tokens JWT
+│           ├── redis_cliente.py # Códigos de redefinição de senha no Redis
 │           ├── banco.py      # Conexão com o MySQL
 │           ├── modelos.py    # Tabelas
 │           ├── esquemas.py   # Formatos de entrada e saída
@@ -88,8 +101,9 @@ aletheia-sebo/
 |---|---|
 | `nginx` | Recebe todas as requisições na porta 80, entrega o front-end e distribui as chamadas da API entre os microserviços e réplicas |
 | `catalogo-1`, `catalogo-2`, `catalogo-3` | Três réplicas idênticas do serviço de catálogo: produtos, busca e filtros |
+| `usuarios` | Cadastro, login, perfil, redefinição de senha e contas de administrador; emite os tokens JWT |
 | `mysql` | Banco de dados oficial, com os dados permanentes |
-| `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks) |
+| `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks, códigos de redefinição de senha) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
 
 Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ é publicado apenas no host local (`127.0.0.1`), nunca na internet.
@@ -138,20 +152,67 @@ sequenceDiagram
 - **Falha do Redis:** se o Redis cair, o catálogo continua respondendo direto do MySQL. Após uma falha, o Redis deixa de ser consultado por 5 segundos, para que as requisições não fiquem esperando o tempo limite de conexão.
 - **Indicadores:** o cabeçalho `X-Cache` informa a origem da resposta (`HIT` = Redis, `MISS` = MySQL) e `X-Tempo-Resposta` informa o tempo de processamento. O endpoint `/api/catalogo/cache/estatisticas` mostra o número de chaves, acertos, faltas e a taxa de acerto.
 
+### Autenticação (JWT)
+
+O serviço `usuarios` confere o e-mail e a senha e devolve um **token JWT** assinado com o segredo `JWT_SEGREDO`. O navegador envia esse token no cabeçalho `Authorization: Bearer <token>` em cada requisição que exige login. Os outros serviços conferem a assinatura com o mesmo segredo, sem consultar o serviço de usuários e sem guardar sessão: qualquer réplica valida o token sozinha.
+
+```mermaid
+sequenceDiagram
+    participant B as Navegador
+    participant N as Nginx
+    participant U as usuarios
+    participant C as catalogo (qualquer réplica)
+    B->>N: POST /api/usuarios/login (e-mail e senha)
+    N->>U: repassa
+    U->>U: confere o hash bcrypt no MySQL
+    U-->>B: token JWT (id, nome, papel, validade)
+    B->>N: POST /api/catalogo/produtos + Authorization: Bearer
+    N->>C: repassa
+    C->>C: confere a assinatura e o papel "admin"
+    C-->>B: 201 Criado (ou 401 / 403)
+```
+
+- **Conteúdo do token:** id do usuário (`sub`), nome, papel (`cliente` ou `admin`), emissor (`iss`) e validade (`exp`). O token é assinado, não criptografado: não carrega senha nem dados sensíveis.
+- **Validade:** `JWT_EXPIRACAO_HORAS` (padrão 24 horas). Depois disso, o login é pedido de novo.
+- **Saída da conta:** o navegador descarta o token. Como nenhum servidor guarda sessão, um token copiado antes da saída continua válido até expirar.
+- **Senhas:** guardadas apenas como hash **bcrypt**. Quando o e-mail não existe, o login executa a mesma verificação com um hash fictício, para que o tempo de resposta não revele quais contas existem.
+- **Papéis:** o visitante navega sem login; o cliente compra, troca e usa a lista de desejos; o administrador acessa o painel. As rotas de escrita do catálogo exigem o papel `admin`.
+- **Administrador inicial:** criado pelo serviço `usuarios` na primeira inicialização, com `ADMIN_NOME`, `ADMIN_EMAIL` e `ADMIN_SENHA` do `.env`. Não existe cadastro público de administrador: novos administradores são criados por um administrador, e a conta registra quem a criou (`criado_por`).
+- **Esqueci minha senha:** gera um código aleatório guardado no Redis por 15 minutos (`usuarios:redefinicao:codigo:{codigo}`). Um novo pedido invalida o código anterior, e o código é lido e apagado na mesma operação (`GETDEL`), por isso vale uma única vez. Sem servidor de e-mail, o conteúdo da mensagem volta na resposta (`simulacao_email`) para ser exibido na tela.
+
+### API de usuários
+
+Documentação interativa (Swagger): `http://localhost/api/usuarios/docs`. O botão **Authorize** recebe o token devolvido pelo login.
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| POST | `/api/usuarios/cadastro` | público | Cria uma conta de cliente (nome, e-mail, senha) e devolve o token |
+| POST | `/api/usuarios/login` | público | Devolve o token JWT |
+| GET | `/api/usuarios/me` | login | Dados da conta |
+| PUT | `/api/usuarios/me` | login | Altera o nome e devolve um token atualizado |
+| PUT | `/api/usuarios/me/senha` | login | Troca a senha (exige a senha atual) |
+| POST | `/api/usuarios/senha/esqueci` | público | Gera o código de redefinição |
+| POST | `/api/usuarios/senha/redefinir` | público | Define a nova senha com o código |
+| GET | `/api/usuarios/usuarios` | admin | Lista de contas, com busca e filtro por papel |
+| POST | `/api/usuarios/usuarios/admins` | admin | Cria outra conta de administrador |
+| GET | `/api/usuarios/saude` | público | Estado do serviço, do MySQL e do Redis |
+
+Respostas de erro: `401` sem login ou com token inválido/expirado, `403` sem permissão de administrador, `409` e-mail já cadastrado, `422` dados inválidos (por exemplo, senha com menos de 8 caracteres).
+
 ### API do catálogo
 
 Documentação interativa (Swagger): `http://localhost/api/catalogo/docs`
 
-| Método | Rota | Descrição |
-|---|---|---|
-| GET | `/api/catalogo/produtos` | Lista paginada com busca e filtros |
-| GET | `/api/catalogo/produtos/{id}` | Detalhes de um produto |
-| GET | `/api/catalogo/generos` | Gêneros existentes no acervo |
-| POST | `/api/catalogo/produtos` | Cadastro de produto |
-| PUT | `/api/catalogo/produtos/{id}` | Alteração de produto |
-| DELETE | `/api/catalogo/produtos/{id}` | Remoção de produto |
-| GET | `/api/catalogo/cache/estatisticas` | Estatísticas do cache |
-| GET | `/api/catalogo/saude` | Estado da réplica, do MySQL e do Redis |
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| GET | `/api/catalogo/produtos` | público | Lista paginada com busca e filtros |
+| GET | `/api/catalogo/produtos/{id}` | público | Detalhes de um produto |
+| GET | `/api/catalogo/generos` | público | Gêneros existentes no acervo |
+| POST | `/api/catalogo/produtos` | admin | Cadastro de produto |
+| PUT | `/api/catalogo/produtos/{id}` | admin | Alteração de produto |
+| DELETE | `/api/catalogo/produtos/{id}` | admin | Remoção de produto |
+| GET | `/api/catalogo/cache/estatisticas` | público | Estatísticas do cache |
+| GET | `/api/catalogo/saude` | público | Estado da réplica, do MySQL e do Redis |
 
 Filtros de `/produtos`: `busca` (título ou autor/artista), `tipo` (`livro_novo`, `livro_usado`, `independente`, `vinil`, `cd`, `dvd`), `genero`, `estado` (`novo`, `muito_bom`, `bom`, `regular`), `selo`, `preco_min`, `preco_max`, `disponivel_troca`, `incluir_esgotados`, `ordem` (`recentes`, `menor_preco`, `maior_preco`), `pagina` e `por_pagina`. Os filtros `tipo`, `estado` e `selo` aceitam vários valores (ex.: `?tipo=vinil&tipo=cd`).
 
@@ -167,7 +228,7 @@ Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disp
 | Redis | Cache e estado compartilhado temporário |
 | RabbitMQ | Eventos assíncronos entre os microserviços |
 | WebSockets | Notificações em tempo real no navegador |
-| JWT | Autenticação sem sessão no servidor |
+| JWT (PyJWT) + bcrypt | Autenticação sem sessão no servidor; senhas guardadas como hash |
 | Docker + Docker Compose | Execução de todo o ambiente com um comando |
 | HTML, CSS, JavaScript e Bootstrap | Front-end |
 | AWS (EC2) | Hospedagem para a apresentação |
@@ -178,7 +239,7 @@ Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disp
 
 Requisitos: Docker e Docker Compose.
 
-O arquivo `.env.example` lista as variáveis de ambiente usadas pelo sistema. A partir dele é criado o `.env`, com as senhas definitivas, que não é versionado.
+O arquivo `.env.example` lista as variáveis de ambiente usadas pelo sistema. A partir dele é criado o `.env`, com as senhas definitivas, que não é versionado. Entre elas estão o segredo dos tokens (`JWT_SEGREDO`, com pelo menos 32 caracteres, por exemplo gerado com `openssl rand -hex 32`) e o login do administrador inicial (`ADMIN_NOME`, `ADMIN_EMAIL`, `ADMIN_SENHA`).
 
 ```bash
 cp .env.example .env
@@ -193,6 +254,7 @@ Endereços:
 | http://localhost | Site |
 | http://localhost/saude | Verificação do Nginx (responde `ok`) |
 | http://localhost/api/catalogo/docs | Documentação da API do catálogo |
+| http://localhost/api/usuarios/docs | Documentação da API de usuários |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
 
 Comandos úteis:
@@ -206,6 +268,8 @@ docker compose up -d --build   # reconstrói as imagens após mudanças no códi
 
 Os scripts de `mysql/init/` são executados pelo MySQL somente quando o volume de dados é criado. Alterações nesses scripts passam a valer após `docker compose down -v`.
 
+O administrador inicial é criado apenas quando o e-mail de `ADMIN_EMAIL` ainda não existe no banco. Uma mudança de `ADMIN_SENHA` no `.env` não altera a senha de uma conta já criada.
+
 Verificação do balanceamento e do cache:
 
 ```bash
@@ -215,6 +279,21 @@ curl -s -o /dev/null -D - http://localhost/api/catalogo/produtos | grep -iE "x-s
 # Queda de uma réplica: as requisições seguem nas outras duas
 docker compose stop catalogo-2
 docker compose start catalogo-2
+```
+
+Verificação do login e da proteção das rotas de administração:
+
+```bash
+# Login do administrador inicial (dados do .env); o token fica na variável TOKEN
+TOKEN=$(curl -s -X POST http://localhost/api/usuarios/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "admin@aletheia-sebo.com", "senha": "senha_admin"}' | jq -r .access_token)
+
+# Sem token: 401
+curl -s -o /dev/null -w "%{http_code}\n" -X DELETE http://localhost/api/catalogo/produtos/1
+
+# Com o token do administrador, em qualquer réplica: a resposta passa da autenticação
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost/api/usuarios/me
 ```
 
 ### 6.2. Deploy na AWS

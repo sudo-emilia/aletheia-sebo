@@ -6,6 +6,7 @@ from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from . import cache
+from .autenticacao import exigir_admin
 from .banco import obter_sessao
 from .config import config
 from .esquemas import Estado, Ordem, PaginaProdutos, ProdutoEntrada, ProdutoSaida, Tipo
@@ -127,7 +128,10 @@ async def listar_generos(sessao: AsyncSession = Depends(obter_sessao)):
     return resposta_json(dados, "MISS")
 
 
-@router.post("/produtos", response_model=ProdutoSaida, status_code=201, tags=["Administração"])
+@router.post(
+    "/produtos", response_model=ProdutoSaida, status_code=201, tags=["Administração"],
+    dependencies=[Depends(exigir_admin)],
+)
 async def criar_produto(entrada: ProdutoEntrada, sessao: AsyncSession = Depends(obter_sessao)):
     produto = Produto(**entrada.model_dump())
     sessao.add(produto)
@@ -137,7 +141,10 @@ async def criar_produto(entrada: ProdutoEntrada, sessao: AsyncSession = Depends(
     return resposta_json(ProdutoSaida.model_validate(produto).model_dump(mode="json"), "MISS", 201)
 
 
-@router.put("/produtos/{produto_id}", response_model=ProdutoSaida, tags=["Administração"])
+@router.put(
+    "/produtos/{produto_id}", response_model=ProdutoSaida, tags=["Administração"],
+    dependencies=[Depends(exigir_admin)],
+)
 async def atualizar_produto(
     produto_id: int, entrada: ProdutoEntrada, sessao: AsyncSession = Depends(obter_sessao)
 ):
@@ -152,7 +159,10 @@ async def atualizar_produto(
     return resposta_json(ProdutoSaida.model_validate(produto).model_dump(mode="json"), "MISS")
 
 
-@router.delete("/produtos/{produto_id}", status_code=204, tags=["Administração"])
+@router.delete(
+    "/produtos/{produto_id}", status_code=204, tags=["Administração"],
+    dependencies=[Depends(exigir_admin)],
+)
 async def remover_produto(produto_id: int, sessao: AsyncSession = Depends(obter_sessao)):
     produto = await sessao.get(Produto, produto_id)
     if produto is None:
