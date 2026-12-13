@@ -10,7 +10,9 @@ Trabalho final da disciplina de **Sistemas Distribuídos**.
 
 **Aletheia — Sebo** é a plataforma digital de um sebo virtual para compra e troca de livros usados, livros novos, obras de autores independentes, discos de vinil, CDs e DVDs.
 
-O nome vem do grego *ἀλήθεια* (*a-lḗthē*), "não esquecimento": os livros, discos e filmes não ficam esquecidos na estante e continuam suas histórias com novos donos.
+### O nome
+
+O nome Aletheia tem origem na língua grega antiga e significa “verdade”. Na filosofia, especialmente nos pensamentos de Martin Heidegger, também está associado à ideia de desvelamento, ou seja, revelar aquilo que estava oculto. Essa ideia representa a essência do nosso sebo virtual: dar uma nova oportunidade a livros e objetos culturais que, muitas vezes, ficam esquecidos nas estantes. Assim como algo que estava escondido pode ser descoberto, cada livro pode encontrar um novo leitor e iniciar uma nova história. O nome simboliza, portanto, a descoberta, a valorização da cultura e a circulação de conhecimento, conectando histórias, pessoas e experiências por meio da literatura, da música e da arte.
 
 ## 2. Finalidade
 
