@@ -1,0 +1,16 @@
+# Configuração local com senhas (nunca vai para o Git)
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editores e ferramentas
+.vscode/
+.idea/
+
+# Sistema
+*.log
+.DS_Store
