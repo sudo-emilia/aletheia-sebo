@@ -1,5 +1,25 @@
 name: aletheia
 
+# Configuração comum às réplicas do catálogo
+x-catalogo: &catalogo
+  build: ./services/catalogo
+  restart: always
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-catalogo-ambiente: &catalogo-ambiente
+  MYSQL_HOST: mysql
+  MYSQL_DATABASE: ${MYSQL_DATABASE}
+  MYSQL_USER: ${MYSQL_USER}
+  MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  CACHE_TTL: ${CACHE_TTL:-300}
+  TZ: ${TZ}
+
 services:
 
   # Gateway, balanceador de carga e servidor do front-end
@@ -26,6 +46,8 @@ services:
       TZ: ${TZ}
     volumes:
       - mysql_dados:/var/lib/mysql
+      # Scripts SQL executados na criação do banco (tabelas e acervo inicial)
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s
@@ -63,6 +85,25 @@ services:
       interval: 15s
       timeout: 10s
       retries: 5
+
+  # Serviço de catálogo: três réplicas idênticas e sem estado
+  catalogo-1:
+    <<: *catalogo
+    environment:
+      <<: *catalogo-ambiente
+      SERVIDOR_NOME: catalogo-1
+
+  catalogo-2:
+    <<: *catalogo
+    environment:
+      <<: *catalogo-ambiente
+      SERVIDOR_NOME: catalogo-2
+
+  catalogo-3:
+    <<: *catalogo
+    environment:
+      <<: *catalogo-ambiente
+      SERVIDOR_NOME: catalogo-3
 
 volumes:
   mysql_dados:

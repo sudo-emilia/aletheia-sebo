@@ -37,14 +37,17 @@ Arquitetura de microserviços. Todo acesso passa pelo Nginx, que serve o front-e
 flowchart LR
     U[Navegador] -->|HTTP / HTTPS| N[Nginx<br/>gateway e balanceador]
     N --> F[Front-end estático]
-    N --> US[usuarios]
-    N --> C[catalogo<br/>3 réplicas]
-    N --> P[pedidos]
-    N --> T[trocas]
+    N --> S
     N -->|WebSocket| NO[notificacoes]
-    US & C & P & T --> DB[(MySQL)]
-    C & P & US --> R[(Redis)]
-    P & T & C --> MQ[[RabbitMQ]]
+    subgraph S[Microserviços]
+        US[usuarios]
+        C[catalogo ×3]
+        P[pedidos]
+        T[trocas]
+    end
+    S --> DB[(MySQL)]
+    S --> R[(Redis)]
+    S -->|eventos| MQ[[RabbitMQ]]
     MQ --> NO
     MQ --> E[email] --> M[Mailpit]
 ```
@@ -55,11 +58,25 @@ flowchart LR
 
 ```
 aletheia-sebo/
-├── docker-compose.yml     # Sobe todo o ambiente
-├── .env.example           # Modelo de configuração (copiar para .env)
+├── docker-compose.yml        # Definição de todos os containers
+├── .env.example              # Modelo das variáveis de ambiente
 ├── nginx/
-│   └── local/             # Configuração HTTP para rodar no computador
-├── frontend/              # HTML, CSS e JavaScript do site
+│   └── local/                # Configuração HTTP do ambiente local
+├── mysql/
+│   └── init/                 # Tabelas e acervo inicial, criados com o banco
+├── services/
+│   └── catalogo/             # Microserviço de catálogo (FastAPI)
+│       ├── Dockerfile
+│       ├── requirements.txt
+│       └── app/
+│           ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
+│           ├── rotas.py      # Endpoints da API
+│           ├── cache.py      # Cache-aside no Redis
+│           ├── banco.py      # Conexão com o MySQL
+│           ├── modelos.py    # Tabelas
+│           ├── esquemas.py   # Formatos de entrada e saída
+│           └── config.py     # Variáveis de ambiente
+├── frontend/                 # HTML, CSS e JavaScript do site
 └── README.md
 ```
 
@@ -68,11 +85,75 @@ aletheia-sebo/
 | Container | Função no projeto |
 |---|---|
 | `nginx` | Recebe todas as requisições na porta 80, entrega o front-end e distribui as chamadas da API entre os microserviços e réplicas |
+| `catalogo-1`, `catalogo-2`, `catalogo-3` | Três réplicas idênticas do serviço de catálogo: produtos, busca e filtros |
 | `mysql` | Banco de dados oficial, com os dados permanentes |
 | `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
 
 Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ é publicado apenas no host local (`127.0.0.1`), nunca na internet.
+
+### Réplicas e balanceamento de carga
+
+O serviço de catálogo roda em três containers com o mesmo código. O Nginx agrupa as réplicas em um `upstream` e distribui as requisições entre elas em rodízio (*round-robin*). Para o usuário, existe um único endereço (`/api/catalogo/...`); a réplica que atende é escolhida de forma transparente.
+
+```mermaid
+flowchart LR
+    U[Navegador] --> N[Nginx]
+    N --> C1[catalogo-1]
+    N --> C2[catalogo-2]
+    N --> C3[catalogo-3]
+    C1 & C2 & C3 --> R[(Redis)]
+    C1 & C2 & C3 --> DB[(MySQL)]
+```
+
+- **Sem estado:** nenhuma réplica guarda dados na própria memória. Tudo fica no MySQL e no Redis, compartilhados, então qualquer réplica pode atender qualquer requisição.
+- **Identificação:** cada resposta traz o cabeçalho `X-Servidor` com o nome da réplica que respondeu.
+- **Tolerância a falhas:** se uma réplica não responde, o Nginx repassa a mesma requisição para a próxima (`proxy_next_upstream`) e deixa a réplica com falha fora do rodízio por 10 segundos. O Nginx resolve os nomes das réplicas pelo DNS interno do Docker a cada 5 segundos, por isso uma réplica parada não impede o Nginx de iniciar.
+
+### Cache no Redis (cache-aside)
+
+As consultas do catálogo (listas, buscas, filtros, detalhes de produto e gêneros) passam primeiro pelo Redis.
+
+```mermaid
+sequenceDiagram
+    participant C as catalogo
+    participant R as Redis
+    participant DB as MySQL
+    C->>R: consulta a chave
+    alt encontrada (HIT)
+        R-->>C: dados
+    else não encontrada (MISS)
+        R-->>C: vazio
+        C->>DB: SELECT
+        DB-->>C: dados
+        C->>R: grava a chave com TTL
+    end
+```
+
+- **Leitura:** em um *hit*, a resposta sai do Redis sem acessar o MySQL. Em um *miss*, o resultado vem do MySQL e é gravado no Redis com tempo de vida (`CACHE_TTL`, padrão 300 s).
+- **Escrita:** ao criar, alterar ou remover um produto, o serviço grava no MySQL e invalida o cache. As chaves de busca incluem um número de versão (`catalogo:versao`); cada alteração incrementa a versão, e as chaves antigas deixam de ser usadas e expiram sozinhas.
+- **Cache compartilhado:** um resultado gravado por uma réplica é aproveitado pelas outras.
+- **Falha do Redis:** se o Redis cair, o catálogo continua respondendo direto do MySQL. Após uma falha, o Redis deixa de ser consultado por 5 segundos, para que as requisições não fiquem esperando o tempo limite de conexão.
+- **Indicadores:** o cabeçalho `X-Cache` informa a origem da resposta (`HIT` = Redis, `MISS` = MySQL) e `X-Tempo-Resposta` informa o tempo de processamento. O endpoint `/api/catalogo/cache/estatisticas` mostra o número de chaves, acertos, faltas e a taxa de acerto.
+
+### API do catálogo
+
+Documentação interativa (Swagger): `http://localhost/api/catalogo/docs`
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/catalogo/produtos` | Lista paginada com busca e filtros |
+| GET | `/api/catalogo/produtos/{id}` | Detalhes de um produto |
+| GET | `/api/catalogo/generos` | Gêneros existentes no acervo |
+| POST | `/api/catalogo/produtos` | Cadastro de produto |
+| PUT | `/api/catalogo/produtos/{id}` | Alteração de produto |
+| DELETE | `/api/catalogo/produtos/{id}` | Remoção de produto |
+| GET | `/api/catalogo/cache/estatisticas` | Estatísticas do cache |
+| GET | `/api/catalogo/saude` | Estado da réplica, do MySQL e do Redis |
+
+Filtros de `/produtos`: `busca` (título ou autor/artista), `tipo` (`livro_novo`, `livro_usado`, `independente`, `vinil`, `cd`, `dvd`), `genero`, `estado` (`novo`, `muito_bom`, `bom`, `regular`), `selo`, `preco_min`, `preco_max`, `disponivel_troca`, `incluir_esgotados`, `ordem` (`recentes`, `menor_preco`, `maior_preco`), `pagina` e `por_pagina`. Os filtros `tipo`, `estado` e `selo` aceitam vários valores (ex.: `?tipo=vinil&tipo=cd`).
+
+Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disponível. Itens com estoque 0 não aparecem na lista, a não ser com `incluir_esgotados=true`.
 
 ## 5. Tecnologias
 
@@ -109,6 +190,7 @@ Endereços:
 |---|---|
 | http://localhost | Site |
 | http://localhost/saude | Verificação do Nginx (responde `ok`) |
+| http://localhost/api/catalogo/docs | Documentação da API do catálogo |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
 
 Comandos úteis:
@@ -117,6 +199,20 @@ Comandos úteis:
 docker compose logs -f nginx   # acompanhar os logs de um serviço
 docker compose down            # parar o ambiente (os dados ficam salvos)
 docker compose down -v         # parar e apagar os dados do banco e das filas
+docker compose up -d --build   # reconstruir as imagens após mudanças no código
+```
+
+Os scripts de `mysql/init/` são executados pelo MySQL somente quando o volume de dados é criado. Alterações nesses scripts passam a valer após `docker compose down -v`.
+
+Verificação do balanceamento e do cache:
+
+```bash
+# Réplica que respondeu (alterna entre catalogo-1, 2 e 3) e origem dos dados
+curl -s -o /dev/null -D - http://localhost/api/catalogo/produtos | grep -iE "x-servidor|x-cache|x-tempo"
+
+# Queda de uma réplica: as requisições seguem nas outras duas
+docker compose stop catalogo-2
+docker compose start catalogo-2
 ```
 
 ### 6.2. Deploy na AWS
