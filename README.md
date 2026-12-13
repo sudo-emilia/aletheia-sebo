@@ -91,15 +91,31 @@ aletheia-sebo/
 │   │       ├── modelos.py    # Tabelas
 │   │       ├── esquemas.py   # Formatos de entrada e saída
 │   │       └── config.py     # Variáveis de ambiente
-│   └── pedidos/              # Microserviço de pedidos (FastAPI)
+│   ├── pedidos/              # Microserviço de pedidos (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
+│   │       ├── rotas.py      # Endpoints da API
+│   │       ├── carrinho.py   # Regras do carrinho e situação de cada item
+│   │       ├── compra.py     # Finalização da compra, crédito e status do pedido
+│   │       ├── redis_cliente.py # Carrinho e reservas (scripts Lua) no Redis
+│   │       ├── frete.py      # Tabela de frete por região
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de entrada e saída
+│   │       └── config.py     # Variáveis de ambiente
+│   └── trocas/               # Microserviço de trocas (FastAPI)
 │       ├── Dockerfile
 │       ├── requirements.txt
 │       └── app/
-│           ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
+│           ├── main.py       # Aplicação e início do retransmissor de eventos
 │           ├── rotas.py      # Endpoints da API
-│           ├── carrinho.py   # Regras do carrinho e situação de cada item
-│           ├── compra.py     # Finalização da compra e status do pedido
-│           ├── redis_cliente.py # Carrinho e reservas (scripts Lua) no Redis
+│           ├── regras.py     # Proposta, negociação, recebimento e crédito
+│           ├── eventos.py    # Outbox e publicação no RabbitMQ
+│           ├── fotos.py      # Recebimento das fotos dos livros
+│           ├── redis_cliente.py # Reserva do livro escolhido na troca
 │           ├── frete.py      # Tabela de frete por região
 │           ├── autenticacao.py # Verificação do token JWT
 │           ├── banco.py      # Conexão com o MySQL
@@ -118,9 +134,12 @@ aletheia-sebo/
 | `catalogo-1`, `catalogo-2`, `catalogo-3` | Três réplicas idênticas do serviço de catálogo: produtos, busca e filtros |
 | `usuarios` | Cadastro, login, perfil, redefinição de senha e contas de administrador; emite os tokens JWT |
 | `pedidos-1`, `pedidos-2` | Duas réplicas do serviço de pedidos: carrinho, reservas, endereços, frete e compra |
+| `trocas` | Propostas de troca, negociação, crédito na loja e publicação dos eventos no RabbitMQ |
 | `mysql` | Banco de dados oficial, com os dados permanentes |
 | `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks, códigos de redefinição de senha) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
+
+O volume `uploads` guarda as fotos enviadas pelos usuários: o serviço de trocas grava, e o Nginx entrega em `/uploads/`.
 
 Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ é publicado apenas no host local (`127.0.0.1`), nunca na internet.
 
@@ -249,7 +268,7 @@ flowchart TD
     C --> F[libera reservas, esvazia carrinho,<br/>invalida o cache do catálogo]
 ```
 
-- **Situação de cada item:** `reservado`, `reserva_expirada` (continua no carrinho com o aviso "Reserva expirada. Confirme a disponibilidade."), `reservado_por_outro`, `vendido` ("Este exemplar acabou de encontrar um novo leitor."), `disponivel`, `estoque_insuficiente`, `esgotado` e `indisponivel`. O carrinho informa o horário em que as reservas vencem (`reserva_expira_em`) e a mensagem pronta para a tela (`aviso`).
+- **Situação de cada item:** `reservado`, `aguardando_troca` (livro separado para uma troca aceita, liberado para compra depois que o sebo recebe o livro do usuário), `reserva_expirada` (continua no carrinho com o aviso "Reserva expirada. Confirme a disponibilidade."), `reservado_por_outro`, `vendido` ("Este exemplar acabou de encontrar um novo leitor."), `disponivel`, `estoque_insuficiente`, `esgotado` e `indisponivel`. O carrinho informa o horário em que as reservas vencem (`reserva_expira_em`) e a mensagem pronta para a tela (`aviso`).
 - **Mesmo prazo para o carrinho todo:** cada item novo renova a reserva dos exemplares que já estavam no carrinho.
 - **Clique duplo:** a chave `pedidos:checkout:{usuario}` (30 s) impede que o mesmo pedido seja processado duas vezes.
 - **Cache do catálogo:** depois da compra, o serviço invalida as chaves do catálogo no Redis (`catalogo:versao` e `catalogo:produto:{id}`), e o estoque novo aparece na próxima consulta.
@@ -279,14 +298,95 @@ Documentação interativa (Swagger): `http://localhost/api/pedidos/docs`
 | POST | `/api/pedidos/enderecos` | login | Novo endereço (destinatário, telefone, CEP, logradouro, número, complemento, bairro, cidade, UF) |
 | PUT / DELETE | `/api/pedidos/enderecos/{id}` | login | Altera ou remove um endereço |
 | GET | `/api/pedidos/frete?cidade=&uf=` | público | Frete de um destino |
-| POST | `/api/pedidos/pedidos` | login | Finaliza a compra (`endereco_id` e `pagamento`) |
+| POST | `/api/pedidos/pedidos` | login | Finaliza a compra (`endereco_id`, `usar_credito` e `pagamento`) |
 | GET | `/api/pedidos/pedidos` | login | Pedidos do usuário |
 | GET | `/api/pedidos/pedidos/{id}` | login | Detalhes de um pedido, com o histórico de status |
 | GET | `/api/pedidos/admin/pedidos?status=` | admin | Todos os pedidos, com filtro por status |
 | PUT | `/api/pedidos/admin/pedidos/{id}/status` | admin | Avança o status (`separando`, `enviado`) |
 | GET | `/api/pedidos/saude` | público | Estado da réplica, do MySQL e do Redis |
 
-O endereço é pedido na primeira compra: com a lista de endereços vazia, o site pede um novo antes do pagamento. O pedido guarda uma cópia do endereço e dos dados de cada produto (título, preço), que continuam corretos mesmo se o endereço ou o produto mudarem depois. O campo `credito_usado` recebe o crédito de troca.
+**Crédito de troca no pedido:** com `usar_credito: true`, o saldo cobre o total ou parte dele, e o restante é cobrado no Pix ou no cartão. Quando o crédito cobre tudo, o pagamento é dispensado e o pedido fica com `metodo_pagamento` = `credito`. O saldo é descontado na mesma transação da baixa do estoque, com `UPDATE` condicional (`saldo >= valor`). O pedido informa `credito_usado` e `valor_pago`.
+
+O endereço é pedido na primeira compra: com a lista de endereços vazia, o site pede um novo antes do pagamento. O pedido guarda uma cópia do endereço e dos dados de cada produto (título, preço), que continuam corretos mesmo se o endereço ou o produto mudarem depois. 
+### Trocas e crédito na loja
+
+A troca é sempre entre o usuário e o sebo, e só de livros. O usuário oferece um livro (título, autor, estado, selos, até 5 fotos e a história do exemplar) e escolhe o que quer receber: **crédito na loja** ou **um livro do acervo**. O frete do envio é calculado pela origem (endereço salvo) e é pago pelo usuário; quando o livro chega, o valor combinado do livro **mais esse frete** viram crédito.
+
+```mermaid
+stateDiagram-v2
+    [*] --> enviada: usuário envia
+    enviada --> cancelada: usuário cancela (antes de o sebo abrir)
+    enviada --> em_analise: um admin abre
+    em_analise --> aceita: admin aceita
+    em_analise --> recusada: admin recusa
+    em_analise --> contraproposta: admin contrapropõe
+    contraproposta --> aceita: usuário aceita
+    contraproposta --> recusada: usuário recusa
+    contraproposta --> em_analise: usuário contrapropõe
+    aceita --> recebida: admin marca como recebido (crédito liberado)
+    aceita --> cancelada: admin cancela (livro não chegou)
+    recebida --> concluida: crédito (na hora) ou compra do livro escolhido
+```
+
+- **Negociação:** o administrador e o usuário podem trocar contrapropostas quantas vezes quiserem, cada uma com mensagem e, se quiserem, novos termos (crédito ou livro do acervo, e valor). Tudo fica em `trocas_mensagens`, com quem fez e quando. Para aceitar, os termos precisam ter um valor de crédito.
+- **Cancelamento:** o usuário cancela enquanto a proposta está "Enviada", ou seja, antes de um administrador abri-la. Depois disso, a proposta segue pela negociação.
+- **Limite:** até 3 propostas abertas (enviada, em análise ou em contraproposta) por usuário.
+- **Livro do acervo:** ao aceitar, o exemplar recebe a reserva `reserva:produto:{id}` **sem prazo**, em nome do usuário, e fica indisponível para os outros. Ele pode ficar no carrinho, mas a compra só é liberada depois que o sebo recebe o livro do usuário. Na compra, o crédito paga o livro e o frete até ele, e a troca fica "Concluída".
+- **Crédito:** saldo em `creditos` e extrato em `creditos_movimentos` (entradas por troca, saídas em pedidos).
+- **Vários administradores:** toda decisão é um `UPDATE` condicional (somente se o status ainda for o lido). Se dois administradores decidirem a mesma proposta ao mesmo tempo, só a primeira decisão vale; a segunda recebe "Esta proposta já foi avaliada por Maria."
+- **Novo exemplar:** o livro recebido pode ser cadastrado no acervo como livro usado, com as fotos e a história enviadas pelo usuário.
+- **Fotos:** JPG, PNG ou WebP, até 5 MB. O tipo é conferido pelo conteúdo do arquivo, e o nome é aleatório.
+
+### Eventos no RabbitMQ (transactional outbox)
+
+Cada decisão de troca e cada pedido geram um evento. O evento é gravado na tabela `eventos_saida` **na mesma transação** da alteração que o gerou; um retransmissor no serviço de trocas lê os eventos pendentes e publica no RabbitMQ, com confirmação do broker.
+
+```mermaid
+flowchart LR
+    S[trocas / pedidos] -->|mesma transação| DB[(MySQL<br/>trocas + eventos_saida)]
+    DB --> RT[retransmissor]
+    RT -->|publica e marca| EX{{exchange<br/>aletheia.eventos}}
+    EX --> Q1[[fila notificacoes]]
+    EX --> Q2[[fila email]]
+```
+
+- **RabbitMQ fora do ar:** a decisão é gravada normalmente e o evento aguarda no MySQL; quando o RabbitMQ volta, o retransmissor publica tudo, em ordem. Nenhum evento é publicado para uma alteração que foi desfeita.
+- **Filas duráveis:** `notificacoes` e `email` guardam as mensagens (persistentes) até serem consumidas, mesmo que o consumidor esteja parado.
+- **Pelo menos uma vez:** cada mensagem leva o id do evento (`message_id`), para que um consumidor ignore uma repetição.
+- **Roteamento:** exchange do tipo *topic*; a chave é o tipo do evento, e as duas filas recebem `troca.#`, `credito.#` e `pedido.#`.
+
+| Evento | Quando |
+|---|---|
+| `troca.enviada` | Nova proposta |
+| `troca.em_analise` | Um administrador abriu a proposta |
+| `troca.contraproposta` / `troca.contraproposta_usuario` | Contraproposta do sebo / do usuário |
+| `troca.aceita`, `troca.recusada`, `troca.cancelada` | Decisão sobre a proposta |
+| `troca.recebida`, `credito.liberado` | O livro chegou e o crédito foi liberado |
+| `troca.concluida` | Troca encerrada |
+| `pedido.criado`, `pedido.status` | Compra finalizada e mudança de status |
+| `produto.cadastrado` | Livro recebido adicionado ao acervo |
+
+### API de trocas
+
+Documentação interativa (Swagger): `http://localhost/api/trocas/docs`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| POST | `/api/trocas/fotos` | login | Envia uma foto (campo `arquivo`) e devolve a URL |
+| POST | `/api/trocas/trocas` | login | Nova proposta |
+| GET | `/api/trocas/trocas` | login | Propostas do usuário |
+| GET | `/api/trocas/trocas/{id}` | login | Detalhes, com o histórico da negociação |
+| POST | `/api/trocas/trocas/{id}/responder` | login | Resposta à contraproposta (`aceitar`, `recusar`, `contrapropor`) |
+| POST | `/api/trocas/trocas/{id}/cancelar` | login | Cancela a proposta ainda não aberta pelo sebo |
+| GET | `/api/trocas/credito` | login | Saldo de crédito e extrato |
+| GET | `/api/trocas/admin/trocas?status=` | admin | Fila de propostas |
+| GET | `/api/trocas/admin/trocas/{id}` | admin | Abre a proposta (passa para "Em análise") |
+| POST | `/api/trocas/admin/trocas/{id}/responder` | admin | Aceitar (com `valor_credito`), recusar ou contrapropor |
+| POST | `/api/trocas/admin/trocas/{id}/receber` | admin | Marca o livro como recebido e libera o crédito |
+| POST | `/api/trocas/admin/trocas/{id}/cancelar` | admin | Encerra uma troca aceita cujo livro não chegou |
+| POST | `/api/trocas/admin/trocas/{id}/catalogo` | admin | Cadastra o livro recebido no acervo |
+| GET | `/api/trocas/eventos/estatisticas` | público | Conexão com o RabbitMQ e eventos pendentes |
+| GET | `/api/trocas/saude` | público | Estado do serviço e das dependências |
 
 ### API do catálogo
 
@@ -345,6 +445,7 @@ Endereços:
 | http://localhost/api/catalogo/docs | Documentação da API do catálogo |
 | http://localhost/api/usuarios/docs | Documentação da API de usuários |
 | http://localhost/api/pedidos/docs | Documentação da API de pedidos |
+| http://localhost/api/trocas/docs | Documentação da API de trocas |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
 
 Comandos úteis:
@@ -397,6 +498,18 @@ done; wait
 
 # Reservas ativas no Redis
 docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "reserva:*"'
+```
+
+Verificação das filas e da tolerância a falhas do RabbitMQ:
+
+```bash
+# Mensagens em cada fila (também visíveis no painel http://localhost:15672)
+docker compose exec rabbitmq rabbitmqctl list_queues name messages
+
+# Com o RabbitMQ parado, as decisões continuam funcionando e os eventos aguardam no MySQL
+docker compose stop rabbitmq
+curl -s http://localhost/api/trocas/eventos/estatisticas   # "pendentes" aumenta a cada decisão
+docker compose start rabbitmq                              # os pendentes são publicados
 ```
 
 ### 6.2. Deploy na AWS

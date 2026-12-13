@@ -58,6 +58,8 @@ services:
     volumes:
       - ./nginx/${NGINX_MODO:-local}:/etc/nginx/conf.d:ro
       - ./frontend:/usr/share/nginx/html:ro
+      # Fotos enviadas pelos usuários, gravadas pelo serviço de trocas
+      - uploads:/usr/share/nginx/uploads:ro
     environment:
       TZ: ${TZ}
 
@@ -169,6 +171,39 @@ services:
       <<: *pedidos-ambiente
       SERVIDOR_NOME: pedidos-2
 
+  # Serviço de trocas: propostas, negociação, crédito na loja e publicação
+  # dos eventos no RabbitMQ. Não depende do RabbitMQ para iniciar: enquanto
+  # ele estiver fora do ar, os eventos aguardam no MySQL.
+  trocas:
+    build: ./services/trocas
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: trocas
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JWT_SEGREDO: ${JWT_SEGREDO}
+      SEBO_CIDADE: ${SEBO_CIDADE:-Januária}
+      SEBO_UF: ${SEBO_UF:-MG}
+      FRETE_MESMA_CIDADE: ${FRETE_MESMA_CIDADE:-10.00}
+      FRETE_MESMO_ESTADO: ${FRETE_MESMO_ESTADO:-18.00}
+      FRETE_OUTROS_ESTADOS: ${FRETE_OUTROS_ESTADOS:-28.00}
+      TZ: ${TZ}
+    volumes:
+      - uploads:/dados/uploads
+
 volumes:
   mysql_dados:
   rabbitmq_dados:
+  uploads:

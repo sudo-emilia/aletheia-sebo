@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS pedidos (
     endereco_id       INT           NULL,
     endereco          JSON          NOT NULL COMMENT 'Cópia do endereço no momento da compra',
     status            ENUM('pago', 'separando', 'enviado') NOT NULL DEFAULT 'pago',
-    metodo_pagamento  ENUM('pix', 'cartao') NOT NULL COMMENT 'Pagamento simulado',
+    metodo_pagamento  ENUM('pix', 'cartao', 'credito') NOT NULL COMMENT 'Pagamento simulado; credito quando o crédito de troca cobre tudo',
     cartao_final      CHAR(4)       NULL,
     subtotal          DECIMAL(10,2) NOT NULL,
     frete             DECIMAL(10,2) NOT NULL,

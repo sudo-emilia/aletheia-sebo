@@ -17,6 +17,7 @@ Situacao = Literal[
     "reservado",            # exemplar único reservado para este usuário
     "reserva_expirada",     # exemplar único ainda disponível, mas sem reserva
     "reservado_por_outro",  # exemplar único no carrinho de outra pessoa
+    "aguardando_troca",     # separado para a troca do usuário; sai depois que o sebo recebe o livro dele
     "vendido",              # exemplar único já comprado
     "disponivel",           # item com estoque, quantidade disponível
     "estoque_insuficiente", # item com estoque menor que a quantidade pedida
@@ -151,7 +152,10 @@ class PagamentoEntrada(BaseModel):
 
 class PedidoEntrada(BaseModel):
     endereco_id: int
-    pagamento: PagamentoEntrada
+    # Usa o crédito de troca disponível; o restante é cobrado no pagamento
+    usar_credito: bool = False
+    # Dispensável quando o crédito cobre o total
+    pagamento: PagamentoEntrada | None = None
 
 
 class ItemPedidoSaida(BaseModel):
@@ -182,15 +186,23 @@ class PedidoSaida(BaseModel):
     usuario_id: int
     status: Status
     endereco: dict
-    metodo_pagamento: Literal["pix", "cartao"]
+    metodo_pagamento: Literal["pix", "cartao", "credito"]
     cartao_final: str | None
     subtotal: float
     frete: float
     credito_usado: float
     total: float
+    valor_pago: float = 0
     criado_em: datetime
     itens: list[ItemPedidoSaida]
     historico: list[HistoricoSaida]
+
+
+    @model_validator(mode="after")
+    def calcular_valor_pago(self):
+        # Valor cobrado no Pix ou no cartão, depois do crédito
+        self.valor_pago = round(self.total - self.credito_usado, 2)
+        return self
 
 
 class PaginaPedidos(BaseModel):

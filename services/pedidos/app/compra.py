@@ -7,6 +7,11 @@ Controle de concorrência em duas camadas:
    (estoque = estoque - n somente se estoque >= n). Se dois pedidos chegarem
    juntos ao banco, o InnoDB executa um de cada vez e o segundo não encontra
    estoque: a transação dele é desfeita e nenhum item é vendido duas vezes.
+
+O crédito de troca usado no pedido sai na mesma transação, também com UPDATE
+condicional (saldo = saldo - x somente se saldo >= x). Os eventos do pedido
+são gravados em `eventos_saida` nessa transação e publicados no RabbitMQ pelo
+retransmissor do serviço de trocas.
 """
 
 import logging
@@ -20,7 +25,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import carrinho, frete
 from . import redis_cliente as rc
 from .esquemas import PagamentoEntrada, PedidoEntrada
-from .modelos import Endereco, HistoricoStatus, ItemPedido, Pedido, Produto
+from .modelos import (
+    Credito,
+    Endereco,
+    EventoSaida,
+    HistoricoStatus,
+    ItemPedido,
+    MensagemTroca,
+    MovimentoCredito,
+    Pedido,
+    Produto,
+    Troca,
+)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -61,7 +77,7 @@ async def finalizar(
     # Pedido gravado: libera as reservas, esvazia o carrinho e atualiza o catálogo
     produtos = [item.produto_id for item in pedido.itens]
     try:
-        await rc.liberar(usuario_id, produtos)
+        await rc.liberar(usuario_id, produtos, inclusive_trocas=True)
         await rc.esvaziar(usuario_id)
         await rc.invalidar_catalogo(produtos)
     except RedisError as erro:
@@ -83,12 +99,15 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
     produtos = await carrinho.buscar_produtos(sessao, itens)
     exemplares = [p for p in carrinho.exemplares_unicos(itens, produtos) if produtos[p].estoque > 0]
     reservas = await rc.reservar(usuario_id, exemplares)
+    trocas = await carrinho.trocas_do_usuario(sessao, usuario_id, itens)
 
     problemas = []
     for produto_id, quantidade in itens.items():
         produto = produtos.get(produto_id)
         dono = str(usuario_id) if reservas.get(produto_id) else "outro"
-        situacao, mensagem = carrinho.situacao_item(usuario_id, produto, quantidade, dono)
+        situacao, mensagem = carrinho.situacao_item(
+            usuario_id, produto, quantidade, dono, trocas.get(produto_id)
+        )
         if situacao not in carrinho.COMPRAVEIS:
             problemas.append({
                 "produto_id": produto_id,
@@ -98,6 +117,21 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
             })
     if problemas:
         raise _conflito(problemas)
+
+    # Valores: subtotal + frete, menos o crédito de troca (se o usuário escolheu usar)
+    subtotal = sum((produtos[p].preco * q for p, q in itens.items()), Decimal("0"))
+    valor_frete, _ = frete.calcular(endereco.cidade, endereco.uf)
+    total = subtotal + valor_frete
+    credito = Decimal("0")
+    if entrada.usar_credito:
+        saldo = await sessao.scalar(
+            select(Credito.saldo).where(Credito.usuario_id == usuario_id)
+            .execution_options(populate_existing=True)
+        )
+        credito = min(saldo or Decimal("0"), total)
+    a_pagar = total - credito
+    if a_pagar > 0 and entrada.pagamento is None:
+        raise HTTPException(422, "Escolha a forma de pagamento.")
 
     # 2. MySQL: baixa condicional do estoque, tudo na mesma transação
     for produto_id, quantidade in itens.items():
@@ -120,8 +154,20 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
             await sessao.rollback()
             raise _conflito([item])
 
+    # Uso do crédito, na mesma transação
+    if credito > 0:
+        resultado = await sessao.execute(
+            update(Credito)
+            .where(Credito.usuario_id == usuario_id, Credito.saldo >= credito)
+            .values(saldo=Credito.saldo - credito)
+            .execution_options(synchronize_session=False)
+        )
+        if resultado.rowcount != 1:
+            await sessao.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, "Seu saldo de crédito mudou. Confira e tente de novo.")
+
     # 3. Pagamento simulado: se recusado, a transação é desfeita e as reservas continuam
-    if not _pagamento_aprovado(entrada.pagamento):
+    if a_pagar > 0 and not _pagamento_aprovado(entrada.pagamento):
         await sessao.rollback()
         expira = (await rc.situacao_reservas(exemplares)).values()
         prazos = [e for _, e in expira if e]
@@ -135,19 +181,18 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
         )
 
     # 4. Gravação do pedido
-    subtotal = sum((produtos[p].preco * q for p, q in itens.items()), Decimal("0"))
-    valor_frete, _ = frete.calcular(endereco.cidade, endereco.uf)
+    pagamento = entrada.pagamento if a_pagar > 0 else None
     pedido = Pedido(
         usuario_id=usuario_id,
         endereco_id=endereco.id,
         endereco=endereco_para_pedido(endereco),
         status="pago",
-        metodo_pagamento=entrada.pagamento.metodo,
-        cartao_final=(entrada.pagamento.numero_cartao or "")[-4:] or None,
+        metodo_pagamento=pagamento.metodo if pagamento else "credito",
+        cartao_final=((pagamento.numero_cartao or "")[-4:] or None) if pagamento else None,
         subtotal=subtotal,
         frete=valor_frete,
-        credito_usado=Decimal("0"),
-        total=subtotal + valor_frete,
+        credito_usado=credito,
+        total=total,
         itens=[
             ItemPedido(
                 produto_id=p,
@@ -163,6 +208,36 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
         historico=[HistoricoStatus(status="pago")],
     )
     sessao.add(pedido)
+    await sessao.flush()
+
+    if credito > 0:
+        sessao.add(MovimentoCredito(
+            usuario_id=usuario_id, valor=-credito, origem="pedido",
+            referencia_id=pedido.id, descricao=f"Pedido #{pedido.id}",
+        ))
+    # Trocas cujo livro do acervo foi comprado agora ficam concluídas
+    for produto_id, troca in trocas.items():
+        if troca.status != "recebida":
+            continue
+        concluiu = await sessao.execute(
+            update(Troca).where(Troca.id == troca.id, Troca.status == "recebida")
+            .values(status="concluida")
+            .execution_options(synchronize_session=False)
+        )
+        if concluiu.rowcount == 1:
+            sessao.add(MensagemTroca(
+                troca_id=troca.id, autor="sistema", acao="conclusao", status="concluida",
+                mensagem=f"Livro do acervo comprado no pedido #{pedido.id}.",
+            ))
+            sessao.add(EventoSaida(tipo="troca.concluida", dados={
+                "troca_id": troca.id, "usuario_id": usuario_id, "titulo": troca.titulo,
+                "status": "concluida", "pedido_id": pedido.id, "destinatario": "usuario",
+            }))
+    sessao.add(EventoSaida(tipo="pedido.criado", dados={
+        "pedido_id": pedido.id, "usuario_id": usuario_id, "status": "pago",
+        "total": float(total), "credito_usado": float(credito), "valor_pago": float(a_pagar),
+        "itens": [produtos[p].titulo for p in itens], "destinatario": "usuario",
+    }))
     await sessao.commit()
     return await sessao.get(Pedido, pedido.id, populate_existing=True)
 
@@ -192,6 +267,10 @@ async def alterar_status(
                 pedido_id=pedido_id, status=novo,
                 alterado_por=admin["id"], alterado_por_nome=admin.get("nome"),
             ))
+            sessao.add(EventoSaida(tipo="pedido.status", dados={
+                "pedido_id": pedido_id, "usuario_id": pedido.usuario_id, "status": novo,
+                "alterado_por_nome": admin.get("nome"), "destinatario": "usuario",
+            }))
             await sessao.commit()
             return await sessao.get(Pedido, pedido_id, populate_existing=True)
         await sessao.rollback()

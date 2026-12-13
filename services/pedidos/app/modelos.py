@@ -96,3 +96,63 @@ class HistoricoStatus(Base):
     alterado_por: Mapped[int | None]
     alterado_por_nome: Mapped[str | None] = mapped_column(String(120))
     alterado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+# ---- Tabelas do serviço de trocas usadas na compra ------------------------
+
+class Troca(Base):
+    """Troca aceita com livro do acervo: o exemplar fica separado para o usuário."""
+
+    __tablename__ = "trocas"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int]
+    titulo: Mapped[str] = mapped_column(String(200))
+    retorno: Mapped[str] = mapped_column(String(10))
+    produto_id: Mapped[int | None]
+    status: Mapped[str] = mapped_column(String(15))
+
+
+class MensagemTroca(Base):
+    __tablename__ = "trocas_mensagens"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    troca_id: Mapped[int]
+    autor: Mapped[str] = mapped_column(String(10))
+    autor_id: Mapped[int | None]
+    autor_nome: Mapped[str | None] = mapped_column(String(120))
+    acao: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(15))
+    mensagem: Mapped[str | None] = mapped_column(String(2000))
+    criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Credito(Base):
+    __tablename__ = "creditos"
+
+    usuario_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    saldo: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+
+
+class MovimentoCredito(Base):
+    __tablename__ = "creditos_movimentos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    usuario_id: Mapped[int]
+    valor: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    origem: Mapped[str] = mapped_column(String(10))
+    referencia_id: Mapped[int]
+    descricao: Mapped[str] = mapped_column(String(200))
+    criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class EventoSaida(Base):
+    """Eventos a publicar no RabbitMQ (publicados pelo retransmissor do serviço de trocas)."""
+
+    __tablename__ = "eventos_saida"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(50))
+    dados: Mapped[dict] = mapped_column(JSON)
+    criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+    publicado_em: Mapped[datetime | None]

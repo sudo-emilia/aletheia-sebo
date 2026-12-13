@@ -2,7 +2,8 @@
 
 Chaves:
 - carrinho:{usuario_id}      hash produto_id -> quantidade (expira após CARRINHO_TTL sem uso)
-- reserva:produto:{id}       id do usuário que reservou o exemplar único (expira após RESERVA_TTL)
+- reserva:produto:{id}       id do usuário que reservou o exemplar único (expira após RESERVA_TTL;
+                             sem prazo quando o exemplar foi separado para uma troca aceita)
 - pedidos:checkout:{usuario} trava contra dois envios simultâneos do mesmo pedido
 
 A reserva funciona como um lock distribuído: só um usuário consegue criar a
@@ -30,7 +31,8 @@ redis = Redis(
 )
 
 # Reserva ou renova cada exemplar: cria a chave se estiver livre, renova o
-# prazo se já for do usuário, e não mexe se for de outra pessoa.
+# prazo se já for do usuário, e não mexe se for de outra pessoa. Reserva sem
+# prazo (troca aceita) continua sem prazo.
 # Devolve 1 (reservado para o usuário) ou 0 (reservado por outro), por chave.
 _LUA_RESERVAR = """
 local resultado = {}
@@ -40,7 +42,9 @@ for i, chave in ipairs(KEYS) do
         redis.call('SET', chave, ARGV[1], 'PX', ARGV[2])
         resultado[i] = 1
     elseif dono == ARGV[1] then
-        redis.call('PEXPIRE', chave, ARGV[2])
+        if redis.call('PTTL', chave) > 0 then
+            redis.call('PEXPIRE', chave, ARGV[2])
+        end
         resultado[i] = 1
     else
         resultado[i] = 0
@@ -49,11 +53,13 @@ end
 return resultado
 """
 
-# Apaga apenas as reservas que pertencem ao usuário
+# Apaga apenas as reservas que pertencem ao usuário. A reserva sem prazo de
+# uma troca só é apagada com ARGV[2] = '1' (depois da compra do exemplar).
 _LUA_LIBERAR = """
 local apagadas = 0
 for _, chave in ipairs(KEYS) do
-    if redis.call('GET', chave) == ARGV[1] then
+    if redis.call('GET', chave) == ARGV[1]
+       and (ARGV[2] == '1' or redis.call('PTTL', chave) ~= -1) then
         redis.call('DEL', chave)
         apagadas = apagadas + 1
     end
@@ -113,13 +119,16 @@ async def reservar(usuario_id: int, produtos: list[int]) -> dict[int, bool]:
     return {p: bool(r) for p, r in zip(produtos, resultado)}
 
 
-async def liberar(usuario_id: int, produtos: list[int]) -> None:
+async def liberar(usuario_id: int, produtos: list[int], inclusive_trocas: bool = False) -> None:
     if produtos:
-        await _liberar(keys=[chave_reserva(p) for p in produtos], args=[str(usuario_id)])
+        await _liberar(
+            keys=[chave_reserva(p) for p in produtos],
+            args=[str(usuario_id), "1" if inclusive_trocas else "0"],
+        )
 
 
 async def situacao_reservas(produtos: list[int]) -> dict[int, tuple[str | None, datetime | None]]:
-    """Dono e horário de expiração da reserva de cada exemplar."""
+    """Dono e horário de expiração da reserva de cada exemplar (None se não tiver prazo)."""
     if not produtos:
         return {}
     async with redis.pipeline(transaction=False) as pipe:

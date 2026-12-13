@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from . import redis_cliente as rc
 from .config import config
 from .esquemas import CarrinhoSaida, ItemCarrinhoSaida, ItemRecusado, ProdutoResumo
-from .modelos import Produto
+from .modelos import Produto, Troca
 
 MENSAGENS = {
     "reserva_expirada": "Reserva expirada. Confirme a disponibilidade.",
@@ -18,6 +18,10 @@ MENSAGENS = {
     "vendido": "Este exemplar acabou de encontrar um novo leitor.",
     "esgotado": "Este item esgotou.",
     "indisponivel": "Este item não está mais no acervo.",
+    "aguardando_troca": (
+        "Separado para a sua troca. A compra fica liberada quando o sebo receber o seu livro."
+    ),
+    "troca": "Separado para a sua troca.",
 }
 # Situações em que o item pode ser comprado
 COMPRAVEIS = {"reservado", "disponivel"}
@@ -52,10 +56,29 @@ def exemplares_unicos(itens: dict[int, int], produtos: dict[int, Produto]) -> li
     return [p for p in itens if p in produtos and produtos[p].exemplar_unico]
 
 
+async def trocas_do_usuario(sessao: AsyncSession, usuario_id: int, produtos) -> dict[int, Troca]:
+    """Trocas aceitas ou recebidas em que o usuário escolheu um destes livros do acervo."""
+    produtos = list(produtos)
+    if not produtos:
+        return {}
+    resultado = await sessao.scalars(
+        select(Troca)
+        .where(
+            Troca.usuario_id == usuario_id,
+            Troca.retorno == "item",
+            Troca.produto_id.in_(produtos),
+            Troca.status.in_(("aceita", "recebida")),
+        )
+        .execution_options(populate_existing=True)
+    )
+    return {t.produto_id: t for t in resultado}
+
+
 # ---- Montagem do carrinho ---------------------------------------------------
 
 def situacao_item(
-    usuario_id: int, produto: Produto | None, quantidade: int, dono: str | None
+    usuario_id: int, produto: Produto | None, quantidade: int, dono: str | None,
+    troca: Troca | None = None,
 ) -> tuple[str, str | None]:
     if produto is None:
         return "indisponivel", MENSAGENS["indisponivel"]
@@ -63,6 +86,10 @@ def situacao_item(
         if produto.estoque <= 0:
             return "vendido", MENSAGENS["vendido"]
         if dono == str(usuario_id):
+            if troca is not None and troca.status == "aceita":
+                return "aguardando_troca", MENSAGENS["aguardando_troca"]
+            if troca is not None:
+                return "reservado", MENSAGENS["troca"]
             return "reservado", None
         if dono is None:
             return "reserva_expirada", MENSAGENS["reserva_expirada"]
@@ -80,12 +107,13 @@ async def montar(
     itens = await rc.itens(usuario_id)
     produtos = await buscar_produtos(sessao, itens)
     reservas = await rc.situacao_reservas(exemplares_unicos(itens, produtos))
+    trocas = await trocas_do_usuario(sessao, usuario_id, itens)
 
     saida, subtotal, expiracoes = [], 0.0, []
     for produto_id, quantidade in itens.items():
         produto = produtos.get(produto_id)
         dono, expira = reservas.get(produto_id, (None, None))
-        situacao, mensagem = situacao_item(usuario_id, produto, quantidade, dono)
+        situacao, mensagem = situacao_item(usuario_id, produto, quantidade, dono, trocas.get(produto_id))
         valor = float(produto.preco) * quantidade if produto else 0.0
         if situacao in COMPRAVEIS:
             subtotal += valor
