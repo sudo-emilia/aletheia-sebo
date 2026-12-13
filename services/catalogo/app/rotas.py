@@ -7,12 +7,12 @@ retransmissor do serviço de trocas; o serviço de lista de desejos avisa quem
 esperava pelo item.
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import cache
+from . import cache, fotos
 from .autenticacao import exigir_admin
 from .banco import obter_sessao
 from .config import config
@@ -156,6 +156,14 @@ async def criar_produto(entrada: ProdutoEntrada, sessao: AsyncSession = Depends(
     await sessao.refresh(produto)
     await cache.invalidar()
     return resposta_json(ProdutoSaida.model_validate(produto).model_dump(mode="json"), "MISS", 201)
+
+
+@router.post(
+    "/fotos", status_code=201, tags=["Administração"], dependencies=[Depends(exigir_admin)],
+)
+async def enviar_foto(arquivo: UploadFile = File(..., description="JPG, PNG ou WebP, até 5 MB")):
+    """Recebe uma foto de produto e devolve a URL, usada no campo `fotos` do cadastro."""
+    return {"url": await fotos.salvar(arquivo)}
 
 
 @router.put(

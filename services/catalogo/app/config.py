@@ -26,5 +26,9 @@ class Configuracao(BaseSettings):
     # Segredo compartilhado com o serviço de usuários, usado para conferir o JWT
     jwt_segredo: str = Field(min_length=32)
 
+    # Fotos dos produtos (volume compartilhado entre as réplicas e com o Nginx)
+    pasta_uploads: str = "/dados/uploads"
+    foto_tamanho_max: int = 5 * 1024 * 1024
+
 
 config = Configuracao()

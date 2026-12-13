@@ -4,6 +4,9 @@ name: aletheia
 x-catalogo: &catalogo
   build: ./services/catalogo
   restart: always
+  volumes:
+    # Fotos dos produtos, compartilhadas pelas réplicas e entregues pelo Nginx
+    - uploads:/dados/uploads
   depends_on:
     mysql:
       condition: service_healthy
@@ -237,6 +240,30 @@ services:
       MYSQL_DATABASE: ${MYSQL_DATABASE}
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JWT_SEGREDO: ${JWT_SEGREDO}
+      TZ: ${TZ}
+
+  # Serviço do painel administrativo: visão geral e status do sistema
+  # (consulta cada réplica, o Redis, o MySQL e a API do RabbitMQ)
+  painel:
+    build: ./services/painel
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: painel
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_USER: ${RABBITMQ_USER}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}

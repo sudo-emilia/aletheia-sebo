@@ -75,6 +75,7 @@ aletheia-sebo/
 │   │       ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
 │   │       ├── rotas.py      # Endpoints da API
 │   │       ├── cache.py      # Cache-aside no Redis
+│   │       ├── fotos.py      # Recebimento das fotos dos produtos
 │   │       ├── autenticacao.py # Verificação do token JWT
 │   │       ├── banco.py      # Conexão com o MySQL
 │   │       ├── modelos.py    # Tabelas
@@ -136,6 +137,17 @@ aletheia-sebo/
 │   │       ├── modelos.py    # Tabelas
 │   │       ├── esquemas.py   # Formatos de entrada e saída
 │   │       └── config.py     # Variáveis de ambiente
+│   ├── painel/               # Microserviço do painel administrativo (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação
+│   │       ├── rotas.py      # Visão geral e status do sistema
+│   │       ├── verificacao.py # Consulta às réplicas, ao Redis, ao MySQL e ao RabbitMQ
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas consultadas
+│   │       └── config.py     # Variáveis de ambiente
 │   ├── notificacoes/         # Microserviço de notificações (FastAPI + WebSocket)
 │   │   ├── Dockerfile
 │   │   ├── requirements.txt
@@ -179,6 +191,7 @@ aletheia-sebo/
 | `pedidos-1`, `pedidos-2` | Duas réplicas do serviço de pedidos: carrinho, reservas, endereços, frete e compra |
 | `trocas` | Propostas de troca, negociação, crédito na loja e publicação dos eventos no RabbitMQ |
 | `desejos` | Lista de desejos dos leitores; consome a fila `desejos` (eventos de produto) e gera o aviso quando um item desejado chega |
+| `painel` | Visão geral do dia e status de todo o sistema, para os administradores |
 | `notificacoes` | Consome a fila `notificacoes`, guarda o histórico de cada usuário e entrega os avisos em tempo real pelo WebSocket |
 | `email` | Consome a fila `email` e envia os e-mails aos clientes por SMTP |
 | `mailpit` | Servidor de e-mail de teste: recebe os e-mails enviados e os exibe numa caixa de entrada web |
@@ -186,7 +199,7 @@ aletheia-sebo/
 | `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks, códigos de redefinição de senha) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
 
-O volume `uploads` guarda as fotos enviadas pelos usuários: o serviço de trocas grava, e o Nginx entrega em `/uploads/`.
+O volume `uploads` guarda as fotos: o serviço de trocas grava as fotos dos livros oferecidos (`/uploads/trocas/`), as réplicas do catálogo gravam as fotos dos produtos (`/uploads/produtos/`), e o Nginx entrega os arquivos.
 
 Os serviços se comunicam pela rede interna do Docker usando o nome do container (`mysql`, `redis`, `rabbitmq`). MySQL e Redis não publicam portas no host: são acessíveis somente pelos outros containers. O painel do RabbitMQ e a caixa de entrada do Mailpit são publicados apenas no host local (`127.0.0.1`), nunca na internet.
 
@@ -539,6 +552,39 @@ Documentação interativa (Swagger): `http://localhost/api/desejos/docs`
 | GET | `/api/desejos/estatisticas` | público | Conexão com o RabbitMQ, eventos tratados e avisos gerados |
 | GET | `/api/desejos/saude` | público | Estado do serviço e das dependências |
 
+### Painel administrativo e status do sistema
+
+O serviço `painel` reúne, para os administradores, os números do dia e o estado de todo o sistema distribuído. Ele consulta cada réplica **diretamente pelo nome do container** (`catalogo-1`, `catalogo-2`...), sem passar pelo Nginx, para mostrar exatamente qual servidor está fora do ar. As consultas rodam em paralelo, com tempo limite de 1,5 segundo cada.
+
+```mermaid
+flowchart LR
+    A[Navegador do admin] --> N[Nginx] --> P[painel]
+    P -->|/saude| S[catalogo-1, 2, 3<br/>pedidos-1, 2<br/>demais serviços]
+    P -->|/estatisticas| C[notificacoes, email,<br/>desejos, trocas]
+    P -->|API de gerenciamento| MQ[[RabbitMQ]]
+    P --> R[(Redis)]
+    P --> DB[(MySQL)]
+```
+
+**Visão geral:** propostas de troca aguardando o sebo (enviadas ou em análise), pedidos para separar e para enviar, exemplares reservados agora (no carrinho, com prazo, e separados para trocas, sem prazo), produtos com estoque baixo (até 2 unidades) e um aviso em linguagem simples sobre o site.
+
+**Status do sistema:** réplicas e serviços no ar (por exemplo, catálogo 3/3, ou 2/3 com uma réplica parada), situação do MySQL, cache do Redis (chaves, acertos, faltas e taxa de acerto), reservas ativas, filas do RabbitMQ (mensagens prontas, em processamento e consumidores), retransmissor de eventos (pendentes e publicados) e o que cada consumidor já tratou.
+
+| Situação | Quando | Mensagem |
+|---|---|---|
+| 🟢 `ok` | Tudo no ar | Site funcionando normalmente. |
+| 🟡 `alerta` | Uma réplica ou serviço fora, Redis ou RabbitMQ fora | Um dos servidores está com problema, mas o site continua no ar. Avise o suporte técnico. |
+| 🔴 `falha` | MySQL fora, ou todas as réplicas do catálogo, dos pedidos ou o serviço de usuários fora | O site está com uma falha grave e pode estar fora do ar. Avise o suporte técnico. |
+
+### API do painel
+
+Documentação interativa (Swagger): `http://localhost/api/painel/docs`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| GET | `/api/painel/visao-geral` | admin | Números do dia, estoque baixo e aviso sobre o site |
+| GET | `/api/painel/status` | admin | Estado detalhado de réplicas, serviços, banco, cache, filas e consumidores |
+
 ### API de notificações e de e-mail
 
 Documentação interativa (Swagger): `http://localhost/api/notificacoes/docs` e `http://localhost/api/email/docs`
@@ -563,6 +609,7 @@ Documentação interativa (Swagger): `http://localhost/api/catalogo/docs`
 | GET | `/api/catalogo/produtos` | público | Lista paginada com busca e filtros |
 | GET | `/api/catalogo/produtos/{id}` | público | Detalhes de um produto |
 | GET | `/api/catalogo/generos` | público | Gêneros existentes no acervo |
+| POST | `/api/catalogo/fotos` | admin | Envia uma foto de produto (campo `arquivo`; JPG, PNG ou WebP até 5 MB) e devolve a URL |
 | POST | `/api/catalogo/produtos` | admin | Cadastro de produto |
 | PUT | `/api/catalogo/produtos/{id}` | admin | Alteração de produto |
 | DELETE | `/api/catalogo/produtos/{id}` | admin | Remoção de produto |
@@ -616,6 +663,7 @@ Endereços:
 | http://localhost/api/pedidos/docs | Documentação da API de pedidos |
 | http://localhost/api/trocas/docs | Documentação da API de trocas |
 | http://localhost/api/desejos/docs | Documentação da API de lista de desejos |
+| http://localhost/api/painel/docs | Documentação da API do painel |
 | http://localhost/api/notificacoes/docs | Documentação da API de notificações |
 | http://localhost/api/email/docs | Documentação do serviço de e-mail |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
@@ -709,6 +757,18 @@ curl -s -X POST http://localhost/api/catalogo/produtos -H "Authorization: Bearer
 # Situação da lista e avisos gerados
 curl -s -H "Authorization: Bearer $ANA" http://localhost/api/desejos/desejos
 curl -s http://localhost/api/desejos/estatisticas
+```
+
+Verificação do status do sistema (token `ADMIN`):
+
+```bash
+# Situação geral e réplicas do catálogo no ar
+curl -s -H "Authorization: Bearer $ADMIN" http://localhost/api/painel/status | jq '{situacao, catalogo: .servicos.catalogo.no_ar}'
+
+# Com uma réplica parada, a situação passa a "alerta" e o catálogo mostra 2 de 3
+docker compose stop catalogo-2
+curl -s -H "Authorization: Bearer $ADMIN" http://localhost/api/painel/status | jq '{situacao, mensagem, catalogo: .servicos.catalogo.no_ar}'
+docker compose start catalogo-2
 ```
 
 Verificação dos e-mails e da fila `email`:
