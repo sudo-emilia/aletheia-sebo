@@ -178,6 +178,18 @@ aletheia-sebo/
 │           ├── modelos.py    # Tabelas
 │           └── config.py     # Variáveis de ambiente
 ├── frontend/                 # HTML, CSS e JavaScript do site
+│   ├── js/
+│   │   ├── api.js            # Chamadas à API REST e formatação
+│   │   └── tempo-real.js     # Conexão WebSocket, com reconexão automática
+│   ├── admin/                # Painel administrativo
+│   │   ├── index.html        # Login e telas do painel
+│   │   ├── status.html       # Página "Status do sistema"
+│   │   ├── css/
+│   │   └── js/
+│   │       ├── painel.js     # Login, menu, avisos em tempo real
+│   │       ├── status.js
+│   │       └── secoes/       # Visão geral, produtos, pedidos, trocas, usuários
+│   └── vendor/               # Bootstrap, Bootstrap Icons e fontes, servidos localmente
 └── README.md
 ```
 
@@ -576,6 +588,24 @@ flowchart LR
 | 🟡 `alerta` | Uma réplica ou serviço fora, Redis ou RabbitMQ fora | Um dos servidores está com problema, mas o site continua no ar. Avise o suporte técnico. |
 | 🔴 `falha` | MySQL fora, ou todas as réplicas do catálogo, dos pedidos ou o serviço de usuários fora | O site está com uma falha grave e pode estar fora do ar. Avise o suporte técnico. |
 
+### Telas do painel
+
+O painel fica em `http://localhost/admin/`. É feito em HTML, CSS e JavaScript, com Bootstrap e o tema do sebo, e conversa com a API pelas mesmas rotas `/api/...` do Nginx.
+
+| Tela | O que faz |
+|---|---|
+| Login | Entrada só para contas de administrador |
+| Visão geral | Aviso sobre o site, números do dia, estoque baixo e obras mais desejadas; atualiza a cada 15 segundos |
+| Produtos | Busca, cadastro e alteração (com fotos, selos, história do exemplar, exemplar único ou estoque) e remoção |
+| Pedidos | Filtro por status, detalhes do pedido com o histórico (quem alterou e quando) e avanço Pago → Separando → Enviado |
+| Trocas | Fila de propostas, negociação (aceitar com o valor do crédito, recusar, contraproposta), recebimento do livro e cadastro do livro recebido no acervo |
+| Usuários | Consulta das contas e criação de outros administradores |
+| Status do sistema | Link discreto no rodapé do menu; réplicas, cache, filas e consumidores, atualizados a cada 3 segundos |
+
+- **Um login por aba:** o token do administrador fica no `sessionStorage`, que é separado para cada aba. Assim, duas abas podem estar com dois administradores diferentes, como na demonstração de duas decisões simultâneas sobre a mesma proposta: a segunda recebe "Esta proposta já foi avaliada por Maria."
+- **Tempo real:** o painel mantém o WebSocket de notificações aberto. Uma nova proposta ou contraproposta de cliente aparece como aviso na tela, e os contadores do menu e a lista aberta são atualizados. Se a conexão cair, o navegador reconecta sozinho.
+- **Bibliotecas locais:** Bootstrap, Bootstrap Icons e as fontes ficam em `frontend/vendor/`, então o painel não depende de servidores externos.
+
 ### API do painel
 
 Documentação interativa (Swagger): `http://localhost/api/painel/docs`
@@ -666,6 +696,8 @@ Endereços:
 | http://localhost/api/painel/docs | Documentação da API do painel |
 | http://localhost/api/notificacoes/docs | Documentação da API de notificações |
 | http://localhost/api/email/docs | Documentação do serviço de e-mail |
+| http://localhost/admin/ | Painel administrativo (login com uma conta de administrador) |
+| http://localhost/admin/status.html | Status do sistema |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
 | http://localhost:8025 | Caixa de entrada do Mailpit (e-mails enviados pelo sistema) |
 

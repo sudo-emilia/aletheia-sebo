@@ -1,0 +1,124 @@
+/* Painel administrativo: tema do sebo sobre o Bootstrap, com visual funcional */
+
+:root {
+  --verde: #1F2E25;
+  --verde-claro: #2C4134;
+  --vinho: #7A2E2E;
+  --vinho-escuro: #5F2323;
+  --madeira: #6E4E38;
+  --papel: #F4EBDD;
+  --papel-claro: #FBF7F0;
+  --dourado: #D9B26A;
+  --borda: #E4D7C3;
+  --bs-body-font-family: "Inter", system-ui, sans-serif;
+  --bs-body-color: #2B2420;
+  --bs-link-color-rgb: 122, 46, 46;
+  --bs-link-hover-color-rgb: 95, 35, 35;
+}
+
+body { background: var(--papel-claro); }
+h1, h2, h3, .h4, .h5, .marca { font-family: "Playfair Display", Georgia, serif; }
+.marca { letter-spacing: .12em; font-weight: 700; }
+.text-secundario { color: var(--madeira); }
+
+.btn-vinho { background: var(--vinho); border-color: var(--vinho); color: #fff; }
+.btn-vinho:hover, .btn-vinho:focus { background: var(--vinho-escuro); border-color: var(--vinho-escuro); color: #fff; }
+.btn-verde { background: var(--verde); border-color: var(--verde); color: #fff; }
+.btn-verde:hover, .btn-verde:focus { background: var(--verde-claro); color: #fff; }
+.form-control:focus, .form-select:focus, .form-check-input:focus {
+  border-color: var(--dourado);
+  box-shadow: 0 0 0 .2rem rgba(217, 178, 106, .35);
+}
+.form-check-input:checked { background-color: var(--verde); border-color: var(--verde); }
+
+/* Login */
+.tela-login { min-height: 100vh; display: grid; place-items: center; background: var(--papel); padding: 1rem; }
+.cartao-login {
+  width: 100%; max-width: 380px; background: #fff; padding: 2rem;
+  border: 1px solid var(--borda); border-top: 4px solid var(--verde); border-radius: 6px;
+}
+.cartao-login .marca { color: var(--verde); font-size: 1.3rem; }
+
+/* Estrutura */
+.painel { display: flex; min-height: 100vh; }
+.lateral {
+  width: 230px; flex-shrink: 0; background: var(--verde); color: var(--papel);
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+}
+.lateral-topo { padding: 1.4rem 1.25rem 1rem; border-bottom: 1px solid rgba(217, 178, 106, .25); }
+.lateral-topo .marca { color: var(--dourado); font-size: 1.25rem; }
+.lateral-sub { margin: 0; font-size: .8rem; opacity: .75; }
+.lateral .nav { padding: .75rem 0; list-style: none; margin: 0; }
+.lateral .nav-link {
+  color: var(--papel); padding: .6rem 1.25rem; display: flex; align-items: center; gap: .6rem;
+  border-left: 3px solid transparent;
+}
+.lateral .nav-link:hover { background: var(--verde-claro); color: #fff; }
+.lateral .nav-link.ativo { background: var(--verde-claro); border-left-color: var(--dourado); color: #fff; }
+.lateral .contador { background: var(--vinho); margin-left: auto; }
+.lateral .contador:empty { display: none; }
+.lateral-rodape { margin-top: auto; padding: 1rem 1.25rem; border-top: 1px solid rgba(217, 178, 106, .25); }
+.link-status { color: var(--papel); opacity: .6; font-size: .8rem; text-decoration: none; }
+.link-status:hover { opacity: 1; color: var(--dourado); }
+
+.principal { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topo {
+  display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap;
+  padding: 1rem 1.75rem; background: #fff; border-bottom: 1px solid var(--borda);
+}
+.conteudo { padding: 1.5rem 1.75rem 3rem; outline: none; }
+
+.tempo-real { font-size: .8rem; color: #9a8f84; }
+.tempo-real .bi { font-size: .55rem; vertical-align: middle; }
+.tempo-real.ligado { color: #2E7D4F; }
+
+/* Cartões e tabelas */
+.cartao { background: #fff; border: 1px solid var(--borda); border-radius: 6px; padding: 1.1rem 1.25rem; }
+.numero { font-family: "Playfair Display", Georgia, serif; font-size: 2.2rem; line-height: 1; color: var(--verde); }
+.numero-rotulo { color: var(--madeira); font-size: .85rem; margin-top: .35rem; }
+a.cartao { color: inherit; text-decoration: none; display: block; }
+a.cartao:hover { border-color: var(--dourado); }
+
+.tabela { background: #fff; border: 1px solid var(--borda); border-radius: 6px; overflow: hidden; }
+.tabela table { margin: 0; }
+.tabela thead th { background: var(--papel); color: var(--verde); font-weight: 600; font-size: .82rem; border-bottom: 1px solid var(--borda); }
+.tabela td { vertical-align: middle; }
+.miniatura { width: 42px; height: 42px; object-fit: cover; border-radius: 3px; background: var(--papel); }
+.miniatura-vazia { display: inline-grid; place-items: center; color: var(--madeira); }
+
+.aviso-site { border-radius: 6px; padding: .9rem 1.1rem; display: flex; gap: .75rem; align-items: center; font-weight: 500; }
+.aviso-site.ok { background: #E6F2EA; color: #1E5C36; }
+.aviso-site.alerta { background: #FFF4D6; color: #7A5A00; }
+.aviso-site.falha { background: #F8E1E1; color: var(--vinho-escuro); }
+
+.status-pedido, .status-troca { font-size: .75rem; font-weight: 600; padding: .25rem .55rem; border-radius: 20px; white-space: nowrap; }
+.st-pago, .st-enviada { background: #FFF4D6; color: #7A5A00; }
+.st-separando, .st-em_analise, .st-contraproposta { background: #E3ECF7; color: #24476B; }
+.st-enviado, .st-aceita, .st-recebida, .st-concluida { background: #E6F2EA; color: #1E5C36; }
+.st-recusada, .st-cancelada { background: #EEE; color: #555; }
+
+.filtros .btn { border-color: var(--borda); color: var(--madeira); }
+.filtros .btn.active { background: var(--verde); border-color: var(--verde); color: #fff; }
+
+.historico { list-style: none; padding: 0; margin: 0; border-left: 2px solid var(--borda); }
+.historico li { position: relative; padding: 0 0 .9rem 1rem; }
+.historico li::before {
+  content: ""; position: absolute; left: -6px; top: .35rem; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--dourado);
+}
+.historico .quem { font-size: .8rem; color: var(--madeira); }
+
+.fotos-troca img, .fotos-produto img { width: 96px; height: 96px; object-fit: cover; border-radius: 4px; border: 1px solid var(--borda); }
+.foto-envio { position: relative; display: inline-block; }
+.foto-envio button { position: absolute; top: 2px; right: 2px; padding: 0 .35rem; line-height: 1.3; }
+
+.vazio { text-align: center; color: var(--madeira); padding: 2.5rem 1rem; font-style: italic; font-family: "Playfair Display", Georgia, serif; }
+
+@media (max-width: 768px) {
+  .painel { flex-direction: column; }
+  .lateral { width: 100%; height: auto; position: static; }
+  .lateral .nav { flex-direction: row !important; flex-wrap: wrap; }
+  .lateral .nav-link { border-left: 0; padding: .5rem .8rem; }
+  .lateral-rodape { margin-top: 0; }
+  .conteudo, .topo { padding-left: 1rem; padding-right: 1rem; }
+}

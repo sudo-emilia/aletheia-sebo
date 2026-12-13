@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Status do sistema — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/admin/css/painel.css">
+  <link rel="stylesheet" href="/admin/css/status.css">
+</head>
+<body>
+  <header class="topo">
+    <div>
+      <a href="/admin/" class="small"><i class="bi bi-arrow-left"></i> Voltar ao painel</a>
+      <h1 class="h4 mb-0 mt-1">Status do sistema</h1>
+    </div>
+    <div class="d-flex align-items-center gap-3 small text-secundario">
+      <span id="atualizado" aria-live="polite"></span>
+      <button id="pausar" class="btn btn-sm btn-outline-secondary"><i class="bi bi-pause-fill"></i> Pausar</button>
+    </div>
+  </header>
+  <main id="conteudo" class="conteudo">
+    <div class="text-center py-5"><div class="spinner-border text-secondary" role="status"><span class="visually-hidden">Carregando</span></div></div>
+  </main>
+  <script type="module" src="/admin/js/status.js"></script>
+</body>
+</html>

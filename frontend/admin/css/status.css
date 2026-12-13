@@ -1,0 +1,20 @@
+/* Página técnica "Status do sistema" */
+
+.grupo-servico h3 { font-family: "Inter", sans-serif; font-size: .95rem; font-weight: 600; margin: 0; }
+.contagem { font-family: "Playfair Display", Georgia, serif; font-size: 1.6rem; line-height: 1; }
+.contagem.completo { color: #1E5C36; }
+.contagem.parcial { color: #9A6B00; }
+.contagem.zero { color: var(--vinho); }
+.servidor { display: flex; align-items: center; gap: .45rem; font-size: .85rem; padding: .15rem 0; }
+.ponto { width: .65rem; height: .65rem; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.ponto.no-ar { background: #2E9E5B; box-shadow: 0 0 0 3px rgba(46, 158, 91, .18); }
+.ponto.fora { background: #C0392B; box-shadow: 0 0 0 3px rgba(192, 57, 43, .18); }
+.servidor.fora { color: var(--vinho); font-weight: 600; }
+.grupo-servico.com-falha { border-color: #E3A6A0; }
+.metrica { display: flex; justify-content: space-between; font-size: .88rem; padding: .2rem 0; border-bottom: 1px dashed var(--borda); }
+.metrica:last-child { border-bottom: 0; }
+.metrica strong { font-variant-numeric: tabular-nums; }
+.barra { height: .5rem; background: var(--papel); border-radius: 4px; overflow: hidden; }
+.barra > span { display: block; height: 100%; background: var(--verde); }
+.secao-titulo { font-size: 1.05rem; margin: 2rem 0 .8rem; }
+.nota { font-size: .8rem; color: var(--madeira); }

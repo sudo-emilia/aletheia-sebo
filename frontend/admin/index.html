@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Painel — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/admin/css/painel.css">
+</head>
+<body>
+
+  <!-- Login -->
+  <main id="tela-login" class="tela-login d-none">
+    <form id="form-login" class="cartao-login" novalidate>
+      <p class="marca mb-0">ALETHEIA — SEBO</p>
+      <h1 class="h5 mb-4 text-secundario">Painel administrativo</h1>
+      <div class="mb-3">
+        <label for="login-email" class="form-label">E-mail</label>
+        <input id="login-email" type="email" class="form-control" autocomplete="username" required>
+      </div>
+      <div class="mb-3">
+        <label for="login-senha" class="form-label">Senha</label>
+        <input id="login-senha" type="password" class="form-control" autocomplete="current-password" required>
+      </div>
+      <div id="login-erro" class="alert alert-danger py-2 d-none" role="alert"></div>
+      <button type="submit" class="btn btn-vinho w-100">Entrar</button>
+    </form>
+  </main>
+
+  <!-- Painel -->
+  <div id="tela-painel" class="painel d-none">
+    <nav class="lateral" aria-label="Menu do painel">
+      <div class="lateral-topo">
+        <p class="marca mb-0">ALETHEIA</p>
+        <p class="lateral-sub">Painel do sebo</p>
+      </div>
+      <ul class="nav flex-column" id="menu">
+        <li><a class="nav-link" href="#visao-geral"><i class="bi bi-speedometer2"></i> Visão geral</a></li>
+        <li><a class="nav-link" href="#produtos"><i class="bi bi-book"></i> Produtos</a></li>
+        <li><a class="nav-link" href="#pedidos"><i class="bi bi-box-seam"></i> Pedidos <span class="badge contador" id="contador-pedidos"></span></a></li>
+        <li><a class="nav-link" href="#trocas"><i class="bi bi-arrow-left-right"></i> Trocas <span class="badge contador" id="contador-trocas"></span></a></li>
+        <li><a class="nav-link" href="#usuarios"><i class="bi bi-people"></i> Usuários</a></li>
+      </ul>
+      <div class="lateral-rodape">
+        <a href="/admin/status.html" class="link-status"><i class="bi bi-activity"></i> Status do sistema</a>
+      </div>
+    </nav>
+
+    <div class="principal">
+      <header class="topo">
+        <h1 id="titulo-secao" class="h4 mb-0">Visão geral</h1>
+        <div class="d-flex align-items-center gap-3">
+          <span id="tempo-real" class="tempo-real" title="Avisos em tempo real">
+            <i class="bi bi-circle-fill"></i> <span>Desconectado</span>
+          </span>
+          <span class="text-secundario"><i class="bi bi-person-circle"></i> <span id="admin-nome"></span></span>
+          <button id="botao-sair" class="btn btn-sm btn-outline-secondary">Sair</button>
+        </div>
+      </header>
+      <main id="conteudo" class="conteudo" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div class="toast-container position-fixed bottom-0 end-0 p-3" id="avisos" aria-live="polite"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/admin/js/painel.js"></script>
+</body>
+</html>
