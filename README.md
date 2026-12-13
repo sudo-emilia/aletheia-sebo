@@ -196,10 +196,10 @@ Endereços:
 Comandos úteis:
 
 ```bash
-docker compose logs -f nginx   # acompanhar os logs de um serviço
-docker compose down            # parar o ambiente (os dados ficam salvos)
-docker compose down -v         # parar e apagar os dados do banco e das filas
-docker compose up -d --build   # reconstruir as imagens após mudanças no código
+docker compose logs -f nginx   # logs de um serviço em tempo real
+docker compose down            # encerra o ambiente; os dados permanecem nos volumes
+docker compose down -v         # encerra o ambiente e remove os dados do banco e das filas
+docker compose up -d --build   # reconstrói as imagens após mudanças no código
 ```
 
 Os scripts de `mysql/init/` são executados pelo MySQL somente quando o volume de dados é criado. Alterações nesses scripts passam a valer após `docker compose down -v`.
