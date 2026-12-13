@@ -21,6 +21,32 @@ x-catalogo-ambiente: &catalogo-ambiente
   JWT_SEGREDO: ${JWT_SEGREDO}
   TZ: ${TZ}
 
+# Configuração comum às réplicas de pedidos
+x-pedidos: &pedidos
+  build: ./services/pedidos
+  restart: always
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+x-pedidos-ambiente: &pedidos-ambiente
+  MYSQL_HOST: mysql
+  MYSQL_DATABASE: ${MYSQL_DATABASE}
+  MYSQL_USER: ${MYSQL_USER}
+  MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+  JWT_SEGREDO: ${JWT_SEGREDO}
+  RESERVA_TTL: ${RESERVA_TTL:-3600}
+  SEBO_CIDADE: ${SEBO_CIDADE:-Januária}
+  SEBO_UF: ${SEBO_UF:-MG}
+  FRETE_MESMA_CIDADE: ${FRETE_MESMA_CIDADE:-10.00}
+  FRETE_MESMO_ESTADO: ${FRETE_MESMO_ESTADO:-18.00}
+  FRETE_OUTROS_ESTADOS: ${FRETE_OUTROS_ESTADOS:-28.00}
+  TZ: ${TZ}
+
 services:
 
   # Gateway, balanceador de carga e servidor do front-end
@@ -129,6 +155,19 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_SENHA: ${ADMIN_SENHA}
       TZ: ${TZ}
+
+  # Serviço de pedidos: carrinho, reservas e compra, em duas réplicas sem estado
+  pedidos-1:
+    <<: *pedidos
+    environment:
+      <<: *pedidos-ambiente
+      SERVIDOR_NOME: pedidos-1
+
+  pedidos-2:
+    <<: *pedidos
+    environment:
+      <<: *pedidos-ambiente
+      SERVIDOR_NOME: pedidos-2
 
 volumes:
   mysql_dados:

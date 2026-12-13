@@ -79,14 +79,29 @@ aletheia-sebo/
 │   │       ├── modelos.py    # Tabelas
 │   │       ├── esquemas.py   # Formatos de entrada e saída
 │   │       └── config.py     # Variáveis de ambiente
-│   └── usuarios/             # Microserviço de usuários (FastAPI)
+│   ├── usuarios/             # Microserviço de usuários (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e criação do administrador inicial
+│   │       ├── rotas.py      # Endpoints da API
+│   │       ├── seguranca.py  # Senhas (bcrypt) e tokens JWT
+│   │       ├── redis_cliente.py # Códigos de redefinição de senha no Redis
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de entrada e saída
+│   │       └── config.py     # Variáveis de ambiente
+│   └── pedidos/              # Microserviço de pedidos (FastAPI)
 │       ├── Dockerfile
 │       ├── requirements.txt
 │       └── app/
-│           ├── main.py       # Aplicação e criação do administrador inicial
+│           ├── main.py       # Aplicação e cabeçalhos X-Servidor / X-Tempo-Resposta
 │           ├── rotas.py      # Endpoints da API
-│           ├── seguranca.py  # Senhas (bcrypt) e tokens JWT
-│           ├── redis_cliente.py # Códigos de redefinição de senha no Redis
+│           ├── carrinho.py   # Regras do carrinho e situação de cada item
+│           ├── compra.py     # Finalização da compra e status do pedido
+│           ├── redis_cliente.py # Carrinho e reservas (scripts Lua) no Redis
+│           ├── frete.py      # Tabela de frete por região
+│           ├── autenticacao.py # Verificação do token JWT
 │           ├── banco.py      # Conexão com o MySQL
 │           ├── modelos.py    # Tabelas
 │           ├── esquemas.py   # Formatos de entrada e saída
@@ -102,6 +117,7 @@ aletheia-sebo/
 | `nginx` | Recebe todas as requisições na porta 80, entrega o front-end e distribui as chamadas da API entre os microserviços e réplicas |
 | `catalogo-1`, `catalogo-2`, `catalogo-3` | Três réplicas idênticas do serviço de catálogo: produtos, busca e filtros |
 | `usuarios` | Cadastro, login, perfil, redefinição de senha e contas de administrador; emite os tokens JWT |
+| `pedidos-1`, `pedidos-2` | Duas réplicas do serviço de pedidos: carrinho, reservas, endereços, frete e compra |
 | `mysql` | Banco de dados oficial, com os dados permanentes |
 | `redis` | Cache de consultas e estado temporário compartilhado entre os servidores (carrinho, reservas, locks, códigos de redefinição de senha) |
 | `rabbitmq` | Fila de mensagens para os eventos entre os microserviços |
@@ -199,6 +215,79 @@ Documentação interativa (Swagger): `http://localhost/api/usuarios/docs`. O bot
 
 Respostas de erro: `401` sem login ou com token inválido/expirado, `403` sem permissão de administrador, `409` e-mail já cadastrado, `422` dados inválidos (por exemplo, senha com menos de 8 caracteres).
 
+### Carrinho, reservas e concorrência
+
+O carrinho do usuário logado fica no Redis, e não na memória de uma réplica: qualquer uma das duas réplicas de pedidos atende qualquer usuário. O visitante monta o carrinho no navegador, sem reservar nada; depois do login, esse carrinho é enviado ao serviço (`/carrinho/sincronizar`) e os exemplares passam a ser reservados.
+
+**Reserva do exemplar único (lock distribuído no Redis).** Um livro usado ou um vinil raro tem uma única unidade. Ao entrar no carrinho, o exemplar recebe a chave `reserva:produto:{id}`, com o id do usuário e tempo de vida de `RESERVA_TTL` (padrão 1 hora). Só um usuário consegue criar essa chave; para os outros, o item aparece como reservado. A verificação do dono e a criação ou renovação da chave rodam num script Lua, executado pelo Redis de forma atômica, por isso duas réplicas não conseguem reservar o mesmo exemplar ao mesmo tempo. Quando o prazo acaba, o Redis apaga a chave sozinho e o exemplar volta a ficar disponível.
+
+```mermaid
+sequenceDiagram
+    participant A as Ana (pedidos-1)
+    participant B as Bia (pedidos-2)
+    participant R as Redis
+    A->>R: reservar reserva:produto:9
+    R-->>A: reservado (chave criada, expira em 1 h)
+    B->>R: reservar reserva:produto:9
+    R-->>B: recusado (chave pertence à Ana)
+    Note over B: 409 — "Este exemplar está no carrinho de outro leitor."
+```
+
+**Compra (transação no MySQL).** Ao finalizar, o serviço confirma (ou retoma, se o prazo venceu e o exemplar continua livre) a reserva de cada exemplar e, numa única transação, baixa o estoque com um `UPDATE` condicional (`estoque = estoque - n` somente se `estoque >= n`). Se dois pedidos chegam juntos ao banco, o InnoDB executa um de cada vez: o segundo não encontra estoque, a transação dele é desfeita e o usuário recebe a lista dos itens indisponíveis. Assim nenhum item é vendido duas vezes, mesmo os itens com estoque, que não têm reserva.
+
+```mermaid
+flowchart TD
+    I[Finalizar compra] --> L{Trava pedidos:checkout<br/>do usuário}
+    L -- já existe --> X1[409: pedido em processamento]
+    L -- criada --> R{Reservas dos exemplares<br/>são do usuário?}
+    R -- não --> X2[409: itens indisponíveis]
+    R -- sim --> T[Transação MySQL:<br/>UPDATE estoque condicional]
+    T -- sem estoque --> X3[rollback + 409]
+    T -- ok --> P{Pagamento simulado}
+    P -- recusado --> X4[rollback + 402<br/>reservas mantidas]
+    P -- aprovado --> C[commit do pedido]
+    C --> F[libera reservas, esvazia carrinho,<br/>invalida o cache do catálogo]
+```
+
+- **Situação de cada item:** `reservado`, `reserva_expirada` (continua no carrinho com o aviso "Reserva expirada. Confirme a disponibilidade."), `reservado_por_outro`, `vendido` ("Este exemplar acabou de encontrar um novo leitor."), `disponivel`, `estoque_insuficiente`, `esgotado` e `indisponivel`. O carrinho informa o horário em que as reservas vencem (`reserva_expira_em`) e a mensagem pronta para a tela (`aviso`).
+- **Mesmo prazo para o carrinho todo:** cada item novo renova a reserva dos exemplares que já estavam no carrinho.
+- **Clique duplo:** a chave `pedidos:checkout:{usuario}` (30 s) impede que o mesmo pedido seja processado duas vezes.
+- **Cache do catálogo:** depois da compra, o serviço invalida as chaves do catálogo no Redis (`catalogo:versao` e `catalogo:produto:{id}`), e o estoque novo aparece na próxima consulta.
+- **Nginx e POST:** se uma réplica de pedidos cai, o Nginx passa a usar a outra. Uma requisição POST só é repassada se não chegou à primeira réplica (falha de conexão), para que um pedido nunca seja processado duas vezes.
+- **Redis fora do ar:** o carrinho e a compra ficam suspensos e a API responde `503`; o catálogo continua funcionando.
+
+**Pagamento simulado.** Pix é sempre aprovado. Cartão de teste: números terminados em `0002` são recusados (`402`, com o estoque intacto e as reservas mantidas); os demais são aprovados. Do cartão, o pedido guarda apenas os quatro últimos dígitos.
+
+**Frete.** Preço fixo por região, a partir da cidade do sebo (`SEBO_CIDADE` / `SEBO_UF`, Januária/MG): mesma cidade R$ 10,00, mesmo estado R$ 18,00, outros estados R$ 28,00. A comparação da cidade ignora acentos e maiúsculas. Não há integração com os Correios.
+
+**Status do pedido:** Pago → Separando → Enviado, alterado por um administrador. Cada mudança fica em `pedidos_historico`, com quem alterou e quando. Se dois administradores alteram o mesmo pedido ao mesmo tempo, o `UPDATE` condicional (somente se o status ainda for o lido) aceita só o primeiro; o segundo recebe, por exemplo, "Este pedido já foi marcado como "Separando" por Maria."
+
+### API de pedidos
+
+Documentação interativa (Swagger): `http://localhost/api/pedidos/docs`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| GET | `/api/pedidos/carrinho` | login | Itens, situação de cada um, subtotal e prazo da reserva |
+| POST | `/api/pedidos/carrinho/itens` | login | Adiciona um item (`produto_id`, `quantidade`) e reserva o exemplar único |
+| PUT | `/api/pedidos/carrinho/itens/{id}` | login | Altera a quantidade de um item com estoque |
+| DELETE | `/api/pedidos/carrinho/itens/{id}` | login | Remove o item e libera a reserva |
+| DELETE | `/api/pedidos/carrinho` | login | Esvazia o carrinho |
+| POST | `/api/pedidos/carrinho/reservar` | login | Reserva de novo os exemplares com prazo vencido |
+| POST | `/api/pedidos/carrinho/sincronizar` | login | Recebe o carrinho montado antes do login |
+| GET | `/api/pedidos/enderecos` | login | Endereços salvos, com o frete de cada um |
+| POST | `/api/pedidos/enderecos` | login | Novo endereço (destinatário, telefone, CEP, logradouro, número, complemento, bairro, cidade, UF) |
+| PUT / DELETE | `/api/pedidos/enderecos/{id}` | login | Altera ou remove um endereço |
+| GET | `/api/pedidos/frete?cidade=&uf=` | público | Frete de um destino |
+| POST | `/api/pedidos/pedidos` | login | Finaliza a compra (`endereco_id` e `pagamento`) |
+| GET | `/api/pedidos/pedidos` | login | Pedidos do usuário |
+| GET | `/api/pedidos/pedidos/{id}` | login | Detalhes de um pedido, com o histórico de status |
+| GET | `/api/pedidos/admin/pedidos?status=` | admin | Todos os pedidos, com filtro por status |
+| PUT | `/api/pedidos/admin/pedidos/{id}/status` | admin | Avança o status (`separando`, `enviado`) |
+| GET | `/api/pedidos/saude` | público | Estado da réplica, do MySQL e do Redis |
+
+O endereço é pedido na primeira compra: com a lista de endereços vazia, o site pede um novo antes do pagamento. O pedido guarda uma cópia do endereço e dos dados de cada produto (título, preço), que continuam corretos mesmo se o endereço ou o produto mudarem depois. O campo `credito_usado` recebe o crédito de troca.
+
 ### API do catálogo
 
 Documentação interativa (Swagger): `http://localhost/api/catalogo/docs`
@@ -255,6 +344,7 @@ Endereços:
 | http://localhost/saude | Verificação do Nginx (responde `ok`) |
 | http://localhost/api/catalogo/docs | Documentação da API do catálogo |
 | http://localhost/api/usuarios/docs | Documentação da API de usuários |
+| http://localhost/api/pedidos/docs | Documentação da API de pedidos |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
 
 Comandos úteis:
@@ -294,6 +384,19 @@ curl -s -o /dev/null -w "%{http_code}\n" -X DELETE http://localhost/api/catalogo
 
 # Com o token do administrador, em qualquer réplica: a resposta passa da autenticação
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost/api/usuarios/me
+```
+
+Verificação da concorrência no exemplar único (duas contas de cliente, `ANA` e `BIA` com os tokens de cada uma):
+
+```bash
+# As duas tentam colocar o mesmo vinil (id 9) no carrinho ao mesmo tempo: uma recebe 200, a outra 409
+for NOME in ANA BIA; do
+  curl -s -o /dev/null -w "$NOME: %{http_code}\n" -X POST http://localhost/api/pedidos/carrinho/itens \
+    -H "Authorization: Bearer ${!NOME}" -H "Content-Type: application/json" -d '{"produto_id": 9}' &
+done; wait
+
+# Reservas ativas no Redis
+docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "reserva:*"'
 ```
 
 ### 6.2. Deploy na AWS
