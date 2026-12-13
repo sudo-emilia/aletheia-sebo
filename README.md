@@ -46,6 +46,7 @@ flowchart LR
         C[catalogo ×3]
         P[pedidos]
         T[trocas]
+        DE[desejos]
     end
     S --> DB[(MySQL)]
     S --> R[(Redis)]
@@ -122,6 +123,19 @@ aletheia-sebo/
 │   │       ├── modelos.py    # Tabelas
 │   │       ├── esquemas.py   # Formatos de entrada e saída
 │   │       └── config.py     # Variáveis de ambiente
+│   ├── desejos/              # Microserviço de lista de desejos (FastAPI)
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── app/
+│   │       ├── main.py       # Aplicação e início do consumidor da fila
+│   │       ├── rotas.py      # Endpoints da API
+│   │       ├── processamento.py # Busca de interessados e geração dos avisos
+│   │       ├── consumidor.py # Consumo da fila no RabbitMQ, com reconexão
+│   │       ├── autenticacao.py # Verificação do token JWT
+│   │       ├── banco.py      # Conexão com o MySQL
+│   │       ├── modelos.py    # Tabelas
+│   │       ├── esquemas.py   # Formatos de entrada e saída
+│   │       └── config.py     # Variáveis de ambiente
 │   ├── notificacoes/         # Microserviço de notificações (FastAPI + WebSocket)
 │   │   ├── Dockerfile
 │   │   ├── requirements.txt
@@ -164,6 +178,7 @@ aletheia-sebo/
 | `usuarios` | Cadastro, login, perfil, redefinição de senha e contas de administrador; emite os tokens JWT |
 | `pedidos-1`, `pedidos-2` | Duas réplicas do serviço de pedidos: carrinho, reservas, endereços, frete e compra |
 | `trocas` | Propostas de troca, negociação, crédito na loja e publicação dos eventos no RabbitMQ |
+| `desejos` | Lista de desejos dos leitores; consome a fila `desejos` (eventos de produto) e gera o aviso quando um item desejado chega |
 | `notificacoes` | Consome a fila `notificacoes`, guarda o histórico de cada usuário e entrega os avisos em tempo real pelo WebSocket |
 | `email` | Consome a fila `email` e envia os e-mails aos clientes por SMTP |
 | `mailpit` | Servidor de e-mail de teste: recebe os e-mails enviados e os exibe numa caixa de entrada web |
@@ -385,8 +400,8 @@ flowchart LR
 - **RabbitMQ fora do ar:** a decisão é gravada normalmente e o evento aguarda no MySQL; quando o RabbitMQ volta, o retransmissor publica tudo, em ordem. Nenhum evento é publicado para uma alteração que foi desfeita.
 - **Filas duráveis:** `notificacoes` e `email` guardam as mensagens (persistentes) até serem consumidas, mesmo que o consumidor esteja parado.
 - **Pelo menos uma vez:** cada mensagem leva o id do evento (`message_id`), e os consumidores ignoram uma repetição (ver abaixo).
-- **Roteamento:** exchange do tipo *topic*; a chave é o tipo do evento. As duas filas recebem `troca.#`, `credito.#` e `pedido.#`; a fila `email` recebe também `usuario.#`.
-- **Outros serviços:** os serviços de pedidos e de usuários gravam os seus eventos na mesma tabela `eventos_saida`, e o retransmissor publica todos.
+- **Roteamento:** exchange do tipo *topic*; a chave é o tipo do evento. As filas `notificacoes` e `email` recebem `troca.#`, `credito.#`, `pedido.#` e `desejo.#`; a fila `email` recebe também `usuario.#`; a fila `desejos` recebe `produto.#`.
+- **Outros serviços:** os serviços de catálogo, pedidos, usuários e lista de desejos gravam os seus eventos na mesma tabela `eventos_saida`, e o retransmissor publica todos.
 
 | Evento | Quando |
 |---|---|
@@ -397,12 +412,14 @@ flowchart LR
 | `troca.recebida`, `credito.liberado` | O livro chegou e o crédito foi liberado |
 | `troca.concluida` | Troca encerrada |
 | `pedido.criado`, `pedido.status` | Compra finalizada e mudança de status |
-| `produto.cadastrado` | Livro recebido adicionado ao acervo |
+| `produto.cadastrado` | Produto cadastrado no acervo (pelo catálogo ou a partir de uma troca) |
+| `produto.disponivel` | Produto esgotado voltou a ter estoque |
+| `desejo.disponivel` | Um item da lista de desejos de um leitor chegou |
 | `usuario.senha_esqueci` | Pedido de redefinição de senha (somente para o e-mail) |
 
 ### Consumidores: notificações e e-mail
 
-Um mesmo evento é consumido por **dois serviços independentes**, cada um com a sua fila: `notificacoes` avisa no navegador, e `email` envia o e-mail. Se um deles estiver parado, as mensagens dele esperam na fila, e o outro continua funcionando.
+Os eventos de troca, crédito, pedido e lista de desejos são consumidos por **dois serviços independentes**, cada um com a sua fila: `notificacoes` avisa no navegador, e `email` envia o e-mail. Se um deles estiver parado, as mensagens dele esperam na fila, e o outro continua funcionando.
 
 ```mermaid
 flowchart LR
@@ -418,7 +435,7 @@ flowchart LR
 - **Uma por vez:** cada consumidor recebe uma mensagem por vez (`prefetch_count = 1`), então os avisos de uma troca chegam na ordem em que aconteceram.
 - **Deduplicação:** as notificações têm chave única (`evento_id`, `usuario_id`) e os e-mails enviados ficam em `emails_enviados`, com `evento_id` único. Um evento entregue de novo pelo RabbitMQ não gera um segundo aviso nem um segundo e-mail.
 - **Reconexão:** se o RabbitMQ cai, os consumidores tentam reconectar a cada 3 segundos e retomam o consumo das filas.
-- **Topologia:** os dois serviços declaram a exchange, as filas e as ligações ao iniciar, do mesmo jeito que o retransmissor; a ordem em que os containers sobem não importa.
+- **Topologia:** os serviços consumidores declaram a exchange, as filas e as ligações ao iniciar, do mesmo jeito que o retransmissor; a ordem em que os containers sobem não importa.
 
 ### Notificações em tempo real (WebSocket)
 
@@ -459,7 +476,7 @@ Mensagens enviadas ao navegador:
 O serviço `email` envia os e-mails por SMTP para o **Mailpit**, um servidor de e-mail de teste. As mensagens são enviadas de verdade, mas ficam numa caixa de entrada web (`http://localhost:8025`) e não chegam a endereços reais.
 
 - **Destinatário:** somente o cliente (os administradores recebem os avisos pelo painel). O nome e o e-mail vêm da tabela `usuarios`.
-- **Quando:** pedido confirmado, pedido em separação e enviado; contraproposta, aceite, recusa e cancelamento da troca pelo sebo, livro recebido, crédito liberado e troca concluída; redefinição de senha.
+- **Quando:** item da lista de desejos disponível; pedido confirmado, pedido em separação e enviado; contraproposta, aceite, recusa e cancelamento da troca pelo sebo, livro recebido, crédito liberado e troca concluída; redefinição de senha.
 - **Formato:** HTML com a identidade visual do sebo, mais uma versão em texto simples. Os links usam `SITE_URL`, o endereço público do site.
 - **Redefinição de senha:** o evento `usuario.senha_esqueci` leva apenas o id do usuário. O serviço de e-mail lê o código no Redis (`usuarios:redefinicao:usuario:{id}`) na hora do envio, então o código nunca é gravado no MySQL nem passa pela fila. Se o código já expirou, o e-mail não é enviado.
 - **Mailpit fora do ar:** os e-mails esperam na fila `email` e são enviados quando ele voltar.
@@ -485,6 +502,42 @@ Documentação interativa (Swagger): `http://localhost/api/trocas/docs`
 | POST | `/api/trocas/admin/trocas/{id}/catalogo` | admin | Cadastra o livro recebido no acervo |
 | GET | `/api/trocas/eventos/estatisticas` | público | Conexão com o RabbitMQ e eventos pendentes |
 | GET | `/api/trocas/saude` | público | Estado do serviço e das dependências |
+
+### Lista de desejos
+
+O leitor marca produtos com ♥. Num sebo, quase todo item é exemplar único: quando ele é vendido, o leitor que o desejava continua esperando pela **mesma obra**. Por isso cada item da lista guarda o título e o autor do produto, e o aviso acontece em dois casos:
+
+- **De volta:** o próprio produto desejado volta a ter estoque (`produto.disponivel`).
+- **Novo exemplar:** chega outro exemplar com o mesmo título e autor (`produto.cadastrado`), por exemplo um livro recebido numa troca. A comparação não diferencia maiúsculas nem acentos (collation `utf8mb4_unicode_ci`).
+
+```mermaid
+flowchart LR
+    C[catalogo / trocas] -->|produto.cadastrado<br/>produto.disponivel| MQ{{RabbitMQ}}
+    MQ --> QD[[fila desejos]] --> D[desejos]
+    D -->|busca interessados| DB[(MySQL)]
+    D -->|desejo.disponivel<br/>um por leitor| MQ
+    MQ --> QN[[fila notificacoes]] --> NO[notificacoes] -->|WebSocket| B[Navegador]
+    MQ --> QE[[fila email]] --> EM[email] --> MP[Mailpit]
+```
+
+- **Cadeia de eventos:** o catálogo não conhece a lista de desejos. Ele apenas publica que um produto chegou; o serviço `desejos` descobre quem esperava por ele e publica um aviso por leitor, que os serviços de notificações e de e-mail entregam.
+- **Sem repetição:** o id de cada evento de produto tratado é gravado em `desejos_eventos` na mesma transação dos avisos. Um evento entregue de novo não gera avisos repetidos.
+- **Disputa pelo exemplar único:** todos os interessados são avisados ao mesmo tempo; o exemplar fica com o primeiro que finalizar a compra, pelo mesmo controle de concorrência do carrinho.
+- **Situação na lista:** cada item aparece como `disponivel`, `esgotado` ou `removido`. Para um item esgotado, a lista indica outro exemplar disponível da mesma obra (`novo_exemplar`), se houver.
+- **Limite:** até 100 itens por leitor.
+
+### API de lista de desejos
+
+Documentação interativa (Swagger): `http://localhost/api/desejos/docs`
+
+| Método | Rota | Acesso | Descrição |
+|---|---|---|---|
+| GET | `/api/desejos/desejos` | login | Itens da lista, com a situação atual e o novo exemplar disponível |
+| POST | `/api/desejos/desejos` | login | Marca um produto (`produto_id`); 201 ao incluir, 200 se já estava na lista |
+| DELETE | `/api/desejos/desejos/{produto_id}` | login | Tira o produto da lista |
+| GET | `/api/desejos/admin/mais-desejados?limite=` | admin | Obras com mais leitores à espera |
+| GET | `/api/desejos/estatisticas` | público | Conexão com o RabbitMQ, eventos tratados e avisos gerados |
+| GET | `/api/desejos/saude` | público | Estado do serviço e das dependências |
 
 ### API de notificações e de e-mail
 
@@ -517,6 +570,8 @@ Documentação interativa (Swagger): `http://localhost/api/catalogo/docs`
 | GET | `/api/catalogo/saude` | público | Estado da réplica, do MySQL e do Redis |
 
 Filtros de `/produtos`: `busca` (título ou autor/artista), `tipo` (`livro_novo`, `livro_usado`, `independente`, `vinil`, `cd`, `dvd`), `genero`, `estado` (`novo`, `muito_bom`, `bom`, `regular`), `selo`, `preco_min`, `preco_max`, `disponivel_troca`, `incluir_esgotados`, `ordem` (`recentes`, `menor_preco`, `maior_preco`), `pagina` e `por_pagina`. Os filtros `tipo`, `estado` e `selo` aceitam vários valores (ex.: `?tipo=vinil&tipo=cd`).
+
+O cadastro de um produto gera o evento `produto.cadastrado`, e a alteração que faz um produto esgotado voltar a ter estoque gera `produto.disponivel` (ver [Lista de desejos](#lista-de-desejos)).
 
 Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disponível. Itens com estoque 0 não aparecem na lista, a não ser com `incluir_esgotados=true`.
 
@@ -560,6 +615,7 @@ Endereços:
 | http://localhost/api/usuarios/docs | Documentação da API de usuários |
 | http://localhost/api/pedidos/docs | Documentação da API de pedidos |
 | http://localhost/api/trocas/docs | Documentação da API de trocas |
+| http://localhost/api/desejos/docs | Documentação da API de lista de desejos |
 | http://localhost/api/notificacoes/docs | Documentação da API de notificações |
 | http://localhost/api/email/docs | Documentação do serviço de e-mail |
 | http://localhost:15672 | Painel do RabbitMQ (usuário e senha do `.env`) |
@@ -638,6 +694,22 @@ ws.onmessage = (e) => console.log(JSON.parse(e.data));
 ```
 
 Cada decisão de troca ou mudança de status de pedido daquele usuário aparece no console na hora.
+
+Verificação da lista de desejos (tokens `ANA` e `ADMIN`; o console do navegador conectado como Ana mostra o aviso):
+
+```bash
+# Ana marca um produto com ♥
+curl -s -X POST http://localhost/api/desejos/desejos -H "Authorization: Bearer $ANA" \
+  -H "Content-Type: application/json" -d '{"produto_id": 1}'
+
+# Chega outro exemplar da mesma obra: o aviso aparece para a Ana e o e-mail chega ao Mailpit
+curl -s -X POST http://localhost/api/catalogo/produtos -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  -d '{"titulo": "Dom Casmurro", "autor": "Machado de Assis", "tipo": "livro_usado", "preco": 28, "estado": "regular"}'
+
+# Situação da lista e avisos gerados
+curl -s -H "Authorization: Bearer $ANA" http://localhost/api/desejos/desejos
+curl -s http://localhost/api/desejos/estatisticas
+```
 
 Verificação dos e-mails e da fila `email`:
 

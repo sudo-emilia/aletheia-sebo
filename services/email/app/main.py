@@ -18,7 +18,7 @@ from .processamento import processar
 from .rotas import router
 
 FILA = "email"
-CHAVES = ["troca.#", "credito.#", "pedido.#", "usuario.#"]
+CHAVES = ["troca.#", "credito.#", "pedido.#", "usuario.#", "desejo.#"]
 
 
 @asynccontextmanager

@@ -1,4 +1,11 @@
-"""Rotas da API do catálogo."""
+"""Rotas da API do catálogo.
+
+O cadastro de um produto e a volta de um produto esgotado ao estoque geram
+os eventos `produto.cadastrado` e `produto.disponivel`. O evento é gravado em
+`eventos_saida` na mesma transação da alteração e publicado no RabbitMQ pelo
+retransmissor do serviço de trocas; o serviço de lista de desejos avisa quem
+esperava pelo item.
+"""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -10,9 +17,17 @@ from .autenticacao import exigir_admin
 from .banco import obter_sessao
 from .config import config
 from .esquemas import Estado, Ordem, PaginaProdutos, ProdutoEntrada, ProdutoSaida, Tipo
-from .modelos import Produto
+from .modelos import EventoSaida, Produto
 
 router = APIRouter()
+
+
+def registrar_evento(sessao: AsyncSession, tipo: str, produto: Produto) -> None:
+    """Adiciona o evento à transação em andamento (sai no próximo commit)."""
+    sessao.add(EventoSaida(tipo=tipo, dados={
+        "produto_id": produto.id, "titulo": produto.titulo, "autor": produto.autor,
+        "tipo": produto.tipo, "preco": float(produto.preco), "estoque": produto.estoque,
+    }))
 
 
 def resposta_json(dados, origem: str, codigo: int = 200) -> JSONResponse:
@@ -135,6 +150,8 @@ async def listar_generos(sessao: AsyncSession = Depends(obter_sessao)):
 async def criar_produto(entrada: ProdutoEntrada, sessao: AsyncSession = Depends(obter_sessao)):
     produto = Produto(**entrada.model_dump())
     sessao.add(produto)
+    await sessao.flush()  # gera o id do produto, usado no evento
+    registrar_evento(sessao, "produto.cadastrado", produto)
     await sessao.commit()
     await sessao.refresh(produto)
     await cache.invalidar()
@@ -151,8 +168,11 @@ async def atualizar_produto(
     produto = await sessao.get(Produto, produto_id)
     if produto is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Produto não encontrado.")
+    estava_esgotado = produto.estoque <= 0
     for campo, valor in entrada.model_dump().items():
         setattr(produto, campo, valor)
+    if estava_esgotado and produto.estoque > 0:
+        registrar_evento(sessao, "produto.disponivel", produto)
     await sessao.commit()
     await sessao.refresh(produto)
     await cache.invalidar(produto_id)

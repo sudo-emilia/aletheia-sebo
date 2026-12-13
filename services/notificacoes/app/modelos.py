@@ -18,7 +18,7 @@ class Notificacao(Base):
     tipo: Mapped[str] = mapped_column(String(50))
     titulo: Mapped[str] = mapped_column(String(120))
     mensagem: Mapped[str] = mapped_column(String(500))
-    # Item relacionado (troca, pedido ou crédito), usado pelo site para abrir o detalhe
+    # Item relacionado (troca, pedido, crédito ou produto), usado pelo site para abrir o detalhe
     ref_tipo: Mapped[str | None] = mapped_column(String(20))
     ref_id: Mapped[int | None]
     criado_em: Mapped[datetime] = mapped_column(server_default=func.now())

@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS notificacoes (
     tipo        VARCHAR(50)  NOT NULL COMMENT 'Tipo do evento, ex.: troca.aceita',
     titulo      VARCHAR(120) NOT NULL,
     mensagem    VARCHAR(500) NOT NULL,
-    ref_tipo    VARCHAR(20)  NULL COMMENT 'troca, pedido ou credito',
+    ref_tipo    VARCHAR(20)  NULL COMMENT 'troca, pedido, credito ou produto',
     ref_id      INT          NULL,
     criado_em   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     lida_em     DATETIME     NULL,

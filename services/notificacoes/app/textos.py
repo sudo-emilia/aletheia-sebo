@@ -102,6 +102,16 @@ def montar(evento: dict) -> Aviso | None:
         return _troca(tipo, dados)
     if tipo.startswith("pedido."):
         return _pedido(tipo, dados)
+    if tipo == "desejo.disponivel":
+        preco = f" por {reais(dados['preco'])}" if dados.get("preco") is not None else ""
+        if dados.get("motivo") == "de_volta":
+            texto = f"“{dados.get('titulo', '')}” está disponível de novo{preco}."
+        else:
+            texto = f"Chegou um exemplar de “{dados.get('titulo', '')}”, de {dados.get('autor', '')}{preco.replace(' por', ', por')}."
+        if dados.get("exemplar_unico"):
+            texto += " É exemplar único."
+        return Aviso("usuario", "Chegou um item da sua lista de desejos", texto,
+                     "produto", dados.get("produto_id"))
     if tipo == "credito.liberado":
         return Aviso("usuario", "Crédito disponível",
                      f"{reais(dados.get('valor', 0))} de crédito na loja, já disponível em Minha conta.",

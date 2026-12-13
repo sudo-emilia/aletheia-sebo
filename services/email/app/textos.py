@@ -120,6 +120,18 @@ def montar(evento: dict) -> Email | None:
         return _troca(tipo, dados)
     if tipo.startswith("pedido."):
         return _pedido(tipo, dados)
+    if tipo == "desejo.disponivel":
+        titulo = dados.get("titulo", "")
+        preco = f" por {reais(dados['preco'])}" if dados.get("preco") is not None else ""
+        if dados.get("motivo") == "de_volta":
+            abertura = f"“{titulo}”, de {dados.get('autor', '')}, está disponível de novo{preco}."
+        else:
+            abertura = f"Chegou ao sebo um exemplar de “{titulo}”, de {dados.get('autor', '')}{preco.replace(' por', ', por')}."
+        paragrafos = [abertura]
+        if dados.get("exemplar_unico"):
+            paragrafos.append("É um exemplar único: ele fica com o primeiro leitor que finalizar a compra.")
+        return Email(f"Chegou: “{titulo}”", "Um item da sua lista de desejos chegou", paragrafos,
+                     "Ver o item", _link(f"/produto.html?id={dados.get('produto_id')}"))
     if tipo == "credito.liberado":
         return Email("Crédito disponível na loja", "Seu crédito está disponível",
                      [f"{reais(dados.get('valor', 0))} de crédito foram adicionados à sua conta.",

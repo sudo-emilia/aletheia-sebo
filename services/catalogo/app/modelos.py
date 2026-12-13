@@ -29,3 +29,15 @@ class Produto(Base):
     atualizado_em: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now()
     )
+
+
+class EventoSaida(Base):
+    """Eventos a publicar no RabbitMQ (transactional outbox, publicados pelo serviço de trocas)."""
+
+    __tablename__ = "eventos_saida"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tipo: Mapped[str] = mapped_column(String(50))
+    dados: Mapped[dict] = mapped_column(JSON)
+    criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+    publicado_em: Mapped[datetime | None]

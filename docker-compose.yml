@@ -223,6 +223,26 @@ services:
       JWT_SEGREDO: ${JWT_SEGREDO}
       TZ: ${TZ}
 
+  # Serviço de lista de desejos: guarda os itens marcados pelos leitores e
+  # consome a fila "desejos" (eventos de produto) para avisar quando chegam
+  desejos:
+    build: ./services/desejos
+    restart: always
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      SERVIDOR_NOME: desejos
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USER: ${RABBITMQ_USER}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
+      JWT_SEGREDO: ${JWT_SEGREDO}
+      TZ: ${TZ}
+
   # Serviço de e-mail: consome a fila "email" e envia por SMTP para o Mailpit
   email:
     build: ./services/email
