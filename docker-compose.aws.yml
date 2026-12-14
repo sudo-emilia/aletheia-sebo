@@ -1,0 +1,14 @@
+# Ajustes para o servidor da AWS (instância com 1 GB de RAM).
+# Este arquivo complementa o docker-compose.yml e só altera o que precisa
+# ser diferente no servidor; o ambiente local continua igual.
+
+services:
+
+  # MySQL com uso de memória reduzido: buffer do InnoDB pequeno (o acervo
+  # cabe com folga) e Performance Schema desligado (estatísticas internas
+  # que ocupam memória e não são usadas pelo sistema)
+  mysql:
+    command:
+      - --innodb-buffer-pool-size=64M
+      - --innodb-log-buffer-size=8M
+      - --performance-schema=OFF
