@@ -10,13 +10,53 @@ Trabalho final da disciplina de **Sistemas Distribuídos**.
 
 **Aletheia — Sebo** é a plataforma digital de um sebo virtual para compra e troca de livros usados, livros novos, obras de autores independentes, discos de vinil, CDs e DVDs.
 
+O leitor navega pelo acervo sem precisar de conta, monta o carrinho e, ao finalizar a compra, tem os exemplares reservados enquanto paga. Também pode oferecer ao sebo um livro que já leu, em troca de outro livro do acervo ou de crédito na loja, e marcar na lista de desejos os itens que procura, para ser avisado quando chegarem. Os administradores cuidam do acervo, dos pedidos e das trocas por um painel próprio.
+
+### Objetivos
+
+- Dar continuidade à vida de livros, discos e filmes, para que saiam das estantes onde ficariam guardados e cheguem a novos leitores e ouvintes.
+- Reunir num só lugar itens culturais novos e usados, incluindo obras de autores independentes, que têm pouco espaço nas grandes lojas.
+- Permitir a troca de livros com o sebo, com crédito na loja, para que o leitor renove a estante sem precisar apenas comprar.
+- Aplicar na prática os conceitos da disciplina de Sistemas Distribuídos num sistema completo, funcional e publicado na internet.
+
+### Justificativa
+
+A ideia nasceu do interesse pela literatura, pela música e pela preservação desses objetos. Muitos livros, discos de vinil, CDs e DVDs ficam parados em casa depois de lidos ou ouvidos, enquanto outras pessoas procuram exatamente esses títulos, às vezes edições que já saíram de catálogo e só existem em segunda mão. Os sebos físicos fazem essa ponte, mas são poucos e atendem só quem está perto deles.
+
+Um sebo virtual amplia esse alcance: o acervo fica disponível de qualquer lugar, a troca dá uma saída para os livros que o leitor já não usa, e a lista de desejos aproxima quem procura um título de quem acaba de entregá-lo ao sebo. Reaproveitar o que já existe também tem um lado sustentável, porque prolonga a vida de objetos que seriam descartados.
+
+O tema também é adequado para a disciplina. Um sebo tem problemas típicos de sistemas distribuídos: um exemplar único (um livro usado, um vinil raro) não pode ser vendido para duas pessoas que clicam em "Comprar" ao mesmo tempo; o catálogo é muito consultado e pouco alterado, o que favorece o cache; e pedidos, trocas e avisos envolvem vários serviços que precisam se comunicar sem depender uns dos outros estarem no ar.
+
 ### O nome
 
 O nome Aletheia tem origem na língua grega antiga e significa “verdade”. Na filosofia, especialmente nos pensamentos de Martin Heidegger, também está associado à ideia de desvelamento, ou seja, revelar aquilo que estava oculto. Essa ideia representa a essência do nosso sebo virtual: dar uma nova oportunidade a livros e objetos culturais que, muitas vezes, ficam esquecidos nas estantes. Assim como algo que estava escondido pode ser descoberto, cada livro pode encontrar um novo leitor e iniciar uma nova história. O nome simboliza, portanto, a descoberta, a valorização da cultura e a circulação de conhecimento, conectando histórias, pessoas e experiências por meio da literatura, da música e da arte.
 
 ## 2. Finalidade
 
-Oferecer um espaço digital onde itens culturais usados e novos possam circular entre leitores, por compra ou troca com o sebo, e ao mesmo tempo aplicar na prática os conceitos de sistemas distribuídos: vários servidores com balanceamento de carga, tolerância a falhas, cache distribuído, controle de concorrência, troca de mensagens e comunicação em tempo real.
+Projeto desenvolvido como **trabalho final da disciplina de Sistemas Distribuídos** do curso de **Sistemas de Informação** do IFNMG — Campus Januária.
+
+- **Repositório oficial da disciplina:** [github.com/adrianoifnmg/SistemasDistribuidos](https://github.com/adrianoifnmg/SistemasDistribuidos)
+- **Professor orientador:** Adriano Antunes Prates — [github.com/adrianoifnmg](https://github.com/adrianoifnmg)
+
+### Conceitos de Sistemas Distribuídos aplicados
+
+| Conceito | Onde aparece no projeto |
+|---|---|
+| Arquitetura cliente-servidor | O navegador (cliente) consome a API REST e recebe o front-end do servidor Nginx |
+| Microserviços e distribuição de responsabilidades | Cada parte do sistema (usuários, catálogo, pedidos, trocas, lista de desejos, notificações, e-mail, painel) é um serviço separado, em seu próprio container |
+| API Gateway | O Nginx é a única entrada do sistema e encaminha cada rota `/api/...` ao serviço certo |
+| Escalabilidade horizontal e balanceamento de carga | Três réplicas do catálogo e duas de pedidos atrás do Nginx; o cabeçalho `X-Servidor` mostra qual réplica respondeu |
+| Servidores sem estado (stateless) | A sessão fica no token JWT e o carrinho no Redis, então qualquer réplica atende qualquer usuário |
+| Transparência de localização e de replicação | O usuário acessa um só endereço e não percebe qual servidor respondeu nem quantas réplicas existem |
+| Tolerância a falhas | Uma réplica pode cair e o site continua no ar; com o Redis fora, o catálogo responde direto do MySQL; com o RabbitMQ ou o serviço de e-mail fora, os eventos e as mensagens aguardam e são entregues depois |
+| Concorrência e exclusão mútua | Exemplar único reservado com lock no Redis (scripts Lua atômicos) e baixa de estoque com `UPDATE` condicional dentro de uma transação no MySQL; dois administradores decidindo a mesma troca ao mesmo tempo: só a primeira decisão vale |
+| Cache distribuído | Catálogo em cache no Redis (cache-aside, com TTL e invalidação), compartilhado pelas três réplicas |
+| Comunicação entre processos e troca de mensagens | Eventos publicados no RabbitMQ (exchange `topic`, filas duráveis, confirmação de publicação e de consumo) |
+| Comunicação assíncrona e consistência | *Transactional outbox*: o evento é gravado na mesma transação dos dados e publicado depois; consumidores com deduplicação, para que um evento repetido não gere aviso ou e-mail em dobro |
+| Publicação e assinatura (vários consumidores) | Um mesmo evento (por exemplo, "pedido enviado") é consumido pelo serviço de notificações e pelo de e-mail |
+| Comunicação em tempo real | WebSocket entre o navegador e o serviço de notificações |
+| Programação assíncrona e paralelismo | Serviços em FastAPI com `async`/`await`; o painel consulta todas as réplicas em paralelo para montar o status do sistema |
+| Monitoramento | Página "Status do sistema" com réplicas no ar, cache, filas e consumidores |
 
 ## 3. Funcionalidades
 
@@ -56,6 +96,27 @@ flowchart LR
 ```
 
 **Regra de dados:** o que é rápido e temporário fica no Redis; o que é permanente e oficial fica no MySQL; a sessão do usuário fica no token JWT, para que os servidores não guardem estado.
+
+### Por que microserviços
+
+O sistema foi dividido em serviços pequenos, cada um responsável por uma parte do negócio, porque essas partes têm necessidades diferentes:
+
+- **Escalar só o que precisa:** o catálogo é a parte mais acessada (todo visitante consulta o acervo), por isso roda em três réplicas; pedidos rodam em duas, para mostrar o controle de concorrência entre servidores; os demais rodam em uma.
+- **Falhas isoladas:** se o serviço de e-mail ou o de notificações cair, a compra e a troca continuam funcionando, e as mensagens esperam na fila. Uma réplica do catálogo fora do ar não derruba o site.
+- **Responsabilidades separadas:** cada serviço tem seu código, suas rotas e sua documentação (Swagger), o que facilita entender, testar e alterar uma parte sem mexer nas outras.
+- **Comunicação desacoplada:** quem gera um acontecimento (um pedido enviado, uma troca aceita) apenas publica o evento no RabbitMQ; quem precisa reagir (notificações, e-mail, lista de desejos) consome da sua fila, sem que os serviços precisem se conhecer.
+
+Como os serviços se comunicam:
+
+| Caminho | Como funciona |
+|---|---|
+| Navegador → serviços | REST (JSON) pelo Nginx, sempre em `/api/<serviço>/...` |
+| Navegador ← notificações | WebSocket em `/api/notificacoes/ws` |
+| Serviço → serviço | Eventos no RabbitMQ; nenhum serviço chama outro diretamente |
+| Autenticação | O serviço de usuários emite o token JWT; os demais conferem a assinatura localmente, sem consultar o serviço de usuários |
+| Dados | MySQL como fonte oficial; Redis para cache, carrinho, reservas e locks |
+
+A função de cada container está na tabela [Serviços](#serviços), e o funcionamento de cada parte (réplicas, cache, autenticação, carrinho, trocas, eventos, notificações, lista de desejos, painel) é detalhado nas seções seguintes.
 
 ### Estrutura de pastas
 
@@ -721,19 +782,21 @@ Um exemplar único tem estoque 0 ou 1; um item com estoque tem a quantidade disp
 
 ## 5. Tecnologias
 
-| Tecnologia | Uso no projeto |
-|---|---|
-| Python + FastAPI | Microserviços da API, com documentação automática (Swagger) em `/docs` |
-| Nginx | API Gateway, balanceador de carga, servidor do front-end e HTTPS |
-| MySQL | Banco de dados principal |
-| Redis | Cache e estado compartilhado temporário |
-| RabbitMQ | Eventos assíncronos entre os microserviços |
-| WebSockets | Notificações em tempo real no navegador |
-| Mailpit | Servidor de e-mail de teste (SMTP e caixa de entrada web) |
-| JWT (PyJWT) + bcrypt | Autenticação sem sessão no servidor; senhas guardadas como hash |
-| Docker + Docker Compose | Execução de todo o ambiente com um comando |
-| HTML, CSS, JavaScript e Bootstrap | Front-end |
-| AWS (EC2) | Hospedagem para a apresentação |
+As tecnologias do back-end e da infraestrutura foram estudadas na disciplina: Python com FastAPI para as APIs REST, programação assíncrona, WebSockets, Redis, RabbitMQ, Docker, Nginx com Let's Encrypt e AWS Academy. No front-end, HTML, CSS, JavaScript e Bootstrap foram escolhidos por serem padrões da web, que rodam em qualquer navegador sem etapa de compilação, e por já terem sido usados em trabalhos anteriores do curso (Desenvolvimento Web). O front-end não usa framework porque o foco do projeto está nos mecanismos distribuídos: o navegador conversa com o back-end diretamente pelos protocolos estudados, REST com `fetch` e WebSocket nativo.
+
+| Tecnologia | Uso no projeto | Por que foi escolhida |
+|---|---|---|
+| Python + FastAPI | Microserviços da API, com documentação automática (Swagger) em `/docs` | Python é a linguagem usada na disciplina; o FastAPI é assíncrono (`async`/`await`), trabalha com WebSocket, valida os dados de entrada e gera a documentação da API sozinho |
+| Nginx | API Gateway, balanceador de carga, servidor do front-end e HTTPS | Uma só peça faz a porta de entrada, o rodízio entre réplicas com desvio de servidores com falha e o HTTPS com certificado Let's Encrypt |
+| MySQL | Banco de dados principal | Banco relacional com transações e bloqueio de linhas (InnoDB), necessários para que a baixa de estoque e o uso do crédito sejam corretos mesmo com acessos simultâneos |
+| Redis | Cache e estado compartilhado temporário | Dados em memória, compartilhados por todas as réplicas, com expiração automática (TTL) e operações atômicas: serve ao cache, ao carrinho, às reservas com prazo e aos locks |
+| RabbitMQ | Eventos assíncronos entre os microserviços | Fila de mensagens que guarda os eventos até serem processados, com confirmação de entrega e várias filas para o mesmo evento |
+| WebSockets | Notificações em tempo real no navegador | Conexão aberta nos dois sentidos: o servidor avisa o navegador na hora, sem o navegador ficar perguntando |
+| Mailpit | Servidor de e-mail de teste (SMTP e caixa de entrada web) | Os e-mails são enviados de verdade por SMTP, mas ficam numa caixa de teste, sem chegar a endereços reais |
+| JWT (PyJWT) + bcrypt | Autenticação sem sessão no servidor; senhas guardadas como hash | O token carrega a identidade do usuário e é conferido por qualquer réplica, o que mantém os servidores sem estado; o bcrypt guarda as senhas de forma segura |
+| Docker + Docker Compose | Execução de todo o ambiente com um comando | Todos os serviços, bancos e filas sobem iguais no computador de desenvolvimento e na AWS, com reinício automático |
+| HTML, CSS, JavaScript e Bootstrap | Front-end (site e painel administrativo) | Padrões da web, sem compilação e já usados em Desenvolvimento Web; sem framework, o navegador usa diretamente REST (`fetch`) e WebSocket, e o Bootstrap dá a base responsiva (computador e celular) para o tema próprio do sebo |
+| AWS (EC2) | Hospedagem para a apresentação | Ambiente oferecido pela disciplina (AWS Academy), com IP fixo e domínio para acesso pela internet |
 
 ## 6. Instruções de Deploy
 
