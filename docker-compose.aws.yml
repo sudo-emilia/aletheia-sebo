@@ -4,6 +4,14 @@
 
 services:
 
+  # Nginx com HTTPS: porta 443 publicada e certificados do Let's Encrypt,
+  # gerados pelo Certbot no servidor, montados somente para leitura
+  nginx:
+    ports:
+      - "443:443"
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+
   # MySQL com uso de memória reduzido: buffer do InnoDB pequeno (o acervo
   # cabe com folga) e Performance Schema desligado (estatísticas internas
   # que ocupam memória e não são usadas pelo sistema)
