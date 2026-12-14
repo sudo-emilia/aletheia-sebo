@@ -1,6 +1,8 @@
-/* Fontes do site, servidas localmente (Inter para o texto, Playfair Display para os títulos) */
+/* Fontes do site, servidas localmente (Inter para o texto, Playfair Display para os títulos,
+   Permanent Marker para os toques de grafite) */
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 400; font-display: swap; src: url("inter-latin-400-normal.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 500; font-display: swap; src: url("inter-latin-500-normal.woff2") format("woff2"); }
 @font-face { font-family: "Inter"; font-style: normal; font-weight: 600; font-display: swap; src: url("inter-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 600; font-display: swap; src: url("playfair-display-latin-600-normal.woff2") format("woff2"); }
 @font-face { font-family: "Playfair Display"; font-style: normal; font-weight: 700; font-display: swap; src: url("playfair-display-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "Permanent Marker"; font-style: normal; font-weight: 400; font-display: swap; src: url("permanent-marker-latin-400-normal.woff2") format("woff2"); }

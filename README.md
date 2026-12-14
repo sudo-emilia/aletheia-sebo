@@ -20,7 +20,6 @@ Oferecer um espaço digital onde itens culturais usados e novos possam circular 
 
 ## 3. Funcionalidades
 
-Previstas para o sistema:
 
 - Catálogo por categorias, com pesquisa e filtros (título, autor, gênero, artista, categoria, preço, estado de conservação)
 - Página de detalhes do produto, com fotos, estado, selos e a "história do exemplar"
@@ -178,9 +177,21 @@ aletheia-sebo/
 │           ├── modelos.py    # Tabelas
 │           └── config.py     # Variáveis de ambiente
 ├── frontend/                 # HTML, CSS e JavaScript do site
+│   ├── index.html            # Início
+│   ├── catalogo.html         # Acervo com filtros
+│   ├── produto.html          # Detalhes do produto (?id=)
+│   ├── carrinho.html         # Carrinho e checkout
+│   ├── minha-conta.html      # Área do leitor (?aba=)
+│   ├── trocas.html           # Como funciona e proposta de troca
+│   ├── sobre.html            # Sobre nós
+│   ├── redefinir-senha.html  # Nova senha pelo link do e-mail (?codigo=)
+│   ├── css/site.css          # Tema do site sobre o Bootstrap
 │   ├── js/
 │   │   ├── api.js            # Chamadas à API REST e formatação
-│   │   └── tempo-real.js     # Conexão WebSocket, com reconexão automática
+│   │   ├── tempo-real.js     # Conexão WebSocket, com reconexão automática
+│   │   ├── config.js         # Dados da loja (Instagram, e-mail, cidade)
+│   │   ├── site.js           # Cabeçalho, rodapé, login, carrinho do visitante, desejos e avisos
+│   │   └── paginas/          # Código de cada página
 │   ├── admin/                # Painel administrativo
 │   │   ├── index.html        # Login e telas do painel
 │   │   ├── status.html       # Página "Status do sistema"
@@ -588,6 +599,39 @@ flowchart LR
 | 🟡 `alerta` | Uma réplica ou serviço fora, Redis ou RabbitMQ fora | Um dos servidores está com problema, mas o site continua no ar. Avise o suporte técnico. |
 | 🔴 `falha` | MySQL fora, ou todas as réplicas do catálogo, dos pedidos ou o serviço de usuários fora | O site está com uma falha grave e pode estar fora do ar. Avise o suporte técnico. |
 
+### Telas do site
+
+O site é feito em HTML, CSS e JavaScript (módulos ES, sem framework), com Bootstrap e um tema próprio: cores quentes (verde-escuro, vinho, madeira, papel envelhecido e dourado), títulos em Playfair Display, texto em Inter, toques de grafite em Permanent Marker e textura leve de papel. As páginas usam somente URLs relativas (`/api/...`) e funcionam iguais no localhost e na AWS.
+
+| Página | O que faz |
+|---|---|
+| Início (`/`) | Abertura com a chamada do sebo, "Chegaram esta semana", estantes por categoria, faixa de autores independentes, troca em 3 passos e o significado do nome |
+| Acervo (`/catalogo.html`) | Filtros na lateral (no celular, em um painel): tipo, preço, estado, gênero, características e disponível para troca; ordenação e paginação. Os filtros ficam na URL |
+| Produto (`/produto.html?id=`) | Fotos (ou capa ilustrada pelo tipo), preço, estado, selos, história do exemplar, Comprar, lista de desejos e Propor troca (só livros) |
+| Carrinho (`/carrinho.html`) | Itens com a situação de cada um, prazo da reserva com contagem regressiva e checkout em 3 passos: endereço, pagamento simulado (com uso do crédito de troca) e confirmação |
+| Minha conta (`/minha-conta.html?aba=`) | Abas Meus pedidos, Minhas trocas, Lista de desejos, Crédito, Endereços, Meus dados e Notificações |
+| Trocas (`/trocas.html`) | Regras da troca e formulário: sobre o livro (até 5 fotos), endereço de origem (frete) e o que o leitor quer em troca |
+| Sobre nós (`/sobre.html`) | Quem somos, o nome, como funciona e contato com o Instagram |
+| Nova senha (`/redefinir-senha.html?codigo=`) | Página aberta pelo link do e-mail de "Esqueci minha senha" |
+
+```mermaid
+flowchart LR
+    V[Visitante monta o carrinho<br/>no navegador, sem reserva] -->|Finalizar compra| L[Login em janela]
+    L -->|POST /carrinho/sincronizar| R[Carrinho no Redis<br/>exemplares reservados]
+    R --> E[Endereço] --> P[Pagamento simulado] --> C[Pedido confirmado]
+    R -.->|item vendido no meio-tempo| A[Aviso no carrinho:<br/>exemplar já vendido]
+```
+
+- **Visitante e leitor logado:** o visitante navega e monta o carrinho sem login; os itens ficam no `localStorage`, sem reserva. Lista de desejos, troca e finalização da compra abrem a janela de login, e depois dela a página continua de onde estava. O carrinho do navegador vai para o serviço de pedidos, que reserva os exemplares; itens que não puderam entrar aparecem em avisos.
+- **Sessão:** o token do leitor fica no `localStorage` (vale para todas as abas). "Sair" apaga o token do navegador. O painel administrativo usa uma sessão separada, no `sessionStorage`.
+- **Reserva no carrinho:** o carrinho mostra o horário em que a reserva termina e uma contagem regressiva. Dez minutos antes, aparece um aviso em qualquer página do site. Com a reserva expirada, os itens continuam no carrinho com o botão "Confirmar disponibilidade"; exemplares vendidos aparecem riscados e impedem a finalização até serem removidos.
+- **Tempo real:** com o leitor logado, cada página mantém o WebSocket de notificações. Um aviso aparece na tela, o contador do sino é atualizado e a aba aberta em "Minha conta" é recarregada quando o aviso trata dela (pedido, troca, crédito ou lista de desejos).
+- **Links dos e-mails:** os e-mails apontam para `/minha-conta.html?aba=pedidos|trocas|credito`, `/produto.html?id=` e `/redefinir-senha.html?codigo=`.
+- **Frases de identidade:** uma frase curta por tela (abertura, topo das categorias, estados vazios, mensagens do carrinho e da troca, rodapé).
+- **Acessibilidade:** link "Ir para o conteúdo", rótulos em todos os campos, foco visível, textos alternativos, avisos lidos por leitores de tela (`aria-live`), navegação por teclado e respeito à preferência de menos movimento.
+- **Dados da loja:** Instagram, e-mail de contato e cidade ficam em `frontend/js/config.js`.
+- **Capas:** cada produto mostra as fotos enviadas pelo painel. Um livro sem fotos e com o ISBN da edição cadastrado mostra a capa dessa edição, carregada pelo navegador do Open Library (`covers.openlibrary.org`); nenhuma imagem é guardada no projeto. Sem foto e sem capa disponível, aparece uma capa ilustrada conforme o tipo (livro, vinil, CD ou DVD). Exemplares do mesmo título em edições diferentes têm ISBNs diferentes e, portanto, capas diferentes.
+
 ### Telas do painel
 
 O painel fica em `http://localhost/admin/`. É feito em HTML, CSS e JavaScript, com Bootstrap e o tema do sebo, e conversa com a API pelas mesmas rotas `/api/...` do Nginx.
@@ -604,7 +648,7 @@ O painel fica em `http://localhost/admin/`. É feito em HTML, CSS e JavaScript, 
 
 - **Um login por aba:** o token do administrador fica no `sessionStorage`, que é separado para cada aba. Assim, duas abas podem estar com dois administradores diferentes, como na demonstração de duas decisões simultâneas sobre a mesma proposta: a segunda recebe "Esta proposta já foi avaliada por Maria."
 - **Tempo real:** o painel mantém o WebSocket de notificações aberto. Uma nova proposta ou contraproposta de cliente aparece como aviso na tela, e os contadores do menu e a lista aberta são atualizados. Se a conexão cair, o navegador reconecta sozinho.
-- **Bibliotecas locais:** Bootstrap, Bootstrap Icons e as fontes ficam em `frontend/vendor/`, então o painel não depende de servidores externos.
+- **Bibliotecas locais:** Bootstrap, Bootstrap Icons e as fontes ficam em `frontend/vendor/`, então o site e o painel não dependem de servidores externos.
 
 ### API do painel
 

@@ -84,3 +84,12 @@ VALUES
  'Exemplar vendido recentemente.',
  NULL,
  '["marcas_leitura"]', '[]', TRUE, 0, NOW() - INTERVAL 20 DAY);
+
+-- ISBN de algumas edições: a capa da edição é carregada do Open Library pelo ISBN
+UPDATE produtos SET isbn = '9788582850350' WHERE titulo = 'Dom Casmurro';
+UPDATE produtos SET isbn = '9788501114778' WHERE titulo = 'Vidas Secas';
+UPDATE produtos SET isbn = '9788543801636' WHERE titulo = 'Memórias Póstumas de Brás Cubas';
+UPDATE produtos SET isbn = '9786559210572' WHERE titulo = 'Grande Sertão: Veredas';
+UPDATE produtos SET isbn = '9786555320350' WHERE titulo = 'A Hora da Estrela';
+UPDATE produtos SET isbn = '9788593828966' WHERE titulo = 'O Cortiço';
+UPDATE produtos SET isbn = '9786555874624' WHERE titulo = 'Antologia Poética';

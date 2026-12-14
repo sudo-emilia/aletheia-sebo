@@ -122,3 +122,8 @@ a.cartao:hover { border-color: var(--dourado); }
   .lateral-rodape { margin-top: 0; }
   .conteudo, .topo { padding-left: 1rem; padding-right: 1rem; }
 }
+
+/* Janelas com um <form> envolvendo cabeçalho, corpo e rodapé: o formulário ocupa a altura
+   disponível e o corpo da janela rola, mantendo os botões do rodapé visíveis */
+.modal-dialog-scrollable .modal-content > form { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; overflow: hidden; }
+.modal-dialog-scrollable .modal-content > form > .modal-body { overflow-y: auto; }

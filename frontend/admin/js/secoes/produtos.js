@@ -84,7 +84,7 @@ function caixasDeSelos(tipo, marcados) {
 
 async function formulario(produto = null) {
   const p = produto || {
-    titulo: "", autor: "", tipo: "livro_usado", genero: "", preco: "", estado: "bom",
+    titulo: "", autor: "", tipo: "livro_usado", genero: "", preco: "", estado: "bom", isbn: "",
     descricao: "", historia: "", selos: [], fotos: [], exemplar_unico: true, estoque: 1,
   };
   let fotos = [...p.fotos];
@@ -111,6 +111,9 @@ async function formulario(produto = null) {
             <select id="f-estado" class="form-select">${opcoes(ROTULOS.estado, p.estado)}</select></div>
           <div class="col-md-4"><label class="form-label" for="f-preco">Preço (R$)</label>
             <input id="f-preco" type="number" class="form-control" min="0.01" step="0.01" required value="${p.preco}"></div>
+          <div class="col-md-4" id="f-isbn-bloco"><label class="form-label" for="f-isbn">ISBN da edição <span class="text-secundario">(opcional)</span></label>
+            <input id="f-isbn" class="form-control" inputmode="numeric" maxlength="17" value="${escapar(p.isbn || "")}" aria-describedby="f-isbn-ajuda">
+            <div class="form-text" id="f-isbn-ajuda">Sem fotos, o site mostra a capa desta edição (Open Library).</div></div>
           <div class="col-md-4 d-flex align-items-end"><div class="form-check form-switch mb-2">
             <input id="f-unico" class="form-check-input" type="checkbox" role="switch" ${p.exemplar_unico ? "checked" : ""}>
             <label class="form-check-label" for="f-unico">Exemplar único</label></div></div>
@@ -155,7 +158,10 @@ async function formulario(produto = null) {
   desenharFotos();
   ajustarEstoque();
   q("#f-unico").onchange = ajustarEstoque;
+  const ajustarIsbn = () => q("#f-isbn-bloco").classList.toggle("d-none", !TIPOS_LIVRO.includes(q("#f-tipo").value));
+  ajustarIsbn();
   q("#f-tipo").onchange = () => {
+    ajustarIsbn();
     const marcados = [...el.querySelectorAll("#f-selos input:checked")].map((i) => i.value);
     q("#f-selos").innerHTML = caixasDeSelos(q("#f-tipo").value, marcados);
   };
@@ -186,6 +192,7 @@ async function formulario(produto = null) {
       genero: q("#f-genero").value.trim() || null,
       preco: q("#f-preco").value,
       estado: q("#f-estado").value,
+      isbn: TIPOS_LIVRO.includes(tipo) ? q("#f-isbn").value.trim() || null : null,
       descricao: q("#f-descricao").value.trim() || null,
       historia: q("#f-historia").value.trim() || null,
       selos: [...el.querySelectorAll("#f-selos input:checked")].map((i) => i.value).filter((s) => permitidos.includes(s)),

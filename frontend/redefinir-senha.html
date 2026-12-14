@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Nova senha — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <div id="topo"></div>
+
+  <main id="conteudo" tabindex="-1" class="largura">
+    <div class="caixa mx-auto my-5" style="max-width: 440px">
+      <h1 class="h3">Criar uma nova senha</h1>
+      <form id="form-senha" novalidate>
+        <p class="texto-suave">O link vale por 15 minutos e pode ser usado uma única vez.</p>
+        <div class="mb-3">
+          <label class="form-label" for="nova-senha">Nova senha</label>
+          <input class="form-control" id="nova-senha" type="password" autocomplete="new-password" minlength="8" required aria-describedby="ajuda-senha">
+          <div class="form-text" id="ajuda-senha">Pelo menos 8 caracteres.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="confirmar-senha">Repita a nova senha</label>
+          <input class="form-control" id="confirmar-senha" type="password" autocomplete="new-password" required>
+        </div>
+        <div id="mensagem" class="alert d-none" role="alert"></div>
+        <button class="btn btn-vinho w-100" type="submit">Salvar nova senha</button>
+      </form>
+      <div id="concluido" class="d-none text-center" role="status">
+        <i class="bi bi-check-circle fs-1" style="color: var(--verde-medio)" aria-hidden="true"></i>
+        <p class="mt-2">Senha alterada. Você já pode entrar com a nova senha.</p>
+        <button class="btn btn-vinho" type="button" id="entrar-agora">Entrar</button>
+      </div>
+    </div>
+  </main>
+
+  <div id="rodape"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module">
+    import { api } from "/js/api.js";
+    import { iniciarPagina, abrirLogin, $ } from "/js/site.js";
+
+    iniciarPagina();
+    const codigo = new URLSearchParams(location.search).get("codigo") || "";
+    const mensagem = $("#mensagem");
+    const falhar = (texto) => {
+      mensagem.className = "alert alert-danger";
+      mensagem.textContent = texto;
+    };
+    if (codigo.length < 10) falhar("Link inválido. Peça um novo em “Esqueci minha senha”.");
+
+    $("#form-senha").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const senha = $("#nova-senha").value;
+      if (!e.target.checkValidity()) return e.target.reportValidity();
+      if (senha !== $("#confirmar-senha").value) return falhar("As senhas não são iguais.");
+      const botao = e.submitter;
+      botao.disabled = true;
+      try {
+        await api("/api/usuarios/senha/redefinir", { metodo: "POST", corpo: { codigo, nova_senha: senha } });
+        $("#form-senha").classList.add("d-none");
+        $("#concluido").classList.remove("d-none");
+        history.replaceState(null, "", "/redefinir-senha.html");
+      } catch (erro) {
+        falhar(erro.status === 400 ? `${erro.message} Peça um novo link em “Esqueci minha senha”.` : erro.message);
+      } finally {
+        botao.disabled = false;
+      }
+    });
+    $("#entrar-agora").addEventListener("click", async () => {
+      if (await abrirLogin()) location.href = "/minha-conta.html";
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acervo — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <div id="topo"></div>
+
+  <main id="conteudo" tabindex="-1" class="largura">
+    <header class="cabeca-pagina">
+      <p class="sobretitulo">Acervo</p>
+      <h1 id="titulo-catalogo">Todo o acervo</h1>
+      <p class="frase fs-5 mb-0" id="frase-catalogo">Entre páginas, novos mundos.</p>
+    </header>
+
+    <div class="row g-4">
+      <div class="col-lg-3">
+        <div class="offcanvas-lg offcanvas-start" tabindex="-1" id="painel-filtros" aria-labelledby="titulo-filtros">
+          <div class="offcanvas-header">
+            <h2 class="offcanvas-title h5" id="titulo-filtros">Filtros</h2>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#painel-filtros" aria-label="Fechar filtros"></button>
+          </div>
+          <div class="offcanvas-body d-block p-lg-0">
+            <form id="filtros" class="filtros" aria-label="Filtros do acervo">
+              <fieldset>
+                <legend>Tipo</legend>
+                <div id="filtro-tipo"></div>
+              </fieldset>
+              <fieldset>
+                <legend>Preço (R$)</legend>
+                <div class="d-flex gap-2">
+                  <div><label class="form-label small" for="preco-min">Mínimo</label>
+                    <input class="form-control form-control-sm" id="preco-min" name="preco_min" type="number" min="0" step="1" inputmode="decimal"></div>
+                  <div><label class="form-label small" for="preco-max">Máximo</label>
+                    <input class="form-control form-control-sm" id="preco-max" name="preco_max" type="number" min="0" step="1" inputmode="decimal"></div>
+                </div>
+              </fieldset>
+              <fieldset>
+                <legend>Estado de conservação</legend>
+                <div id="filtro-estado"></div>
+              </fieldset>
+              <fieldset>
+                <legend><label for="filtro-genero">Gênero</label></legend>
+                <select class="form-select form-select-sm" id="filtro-genero" name="genero"><option value="">Todos</option></select>
+              </fieldset>
+              <fieldset>
+                <legend>Características</legend>
+                <div id="filtro-selo"></div>
+              </fieldset>
+              <fieldset>
+                <legend>Troca</legend>
+                <div class="form-check">
+                  <input class="form-check-input" type="checkbox" id="filtro-troca" name="disponivel_troca" value="true">
+                  <label class="form-check-label" for="filtro-troca">Disponível para troca <span class="texto-suave small">(livros)</span></label>
+                </div>
+              </fieldset>
+              <div class="d-flex gap-2 mt-4">
+                <button type="submit" class="btn btn-vinho btn-sm flex-fill">Aplicar</button>
+                <button type="button" class="btn btn-contorno btn-sm" id="limpar-filtros">Limpar</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-9">
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <button class="btn btn-contorno btn-sm d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#painel-filtros" aria-controls="painel-filtros">
+            <i class="bi bi-funnel" aria-hidden="true"></i> Filtros <span class="badge rounded-pill text-bg-light" id="qtd-filtros"></span></button>
+          <p class="mb-0 me-auto texto-suave" id="total" aria-live="polite"></p>
+          <label for="ordem" class="small texto-suave">Ordenar</label>
+          <select id="ordem" class="form-select form-select-sm w-auto">
+            <option value="recentes">Mais recentes</option>
+            <option value="menor_preco">Menor preço</option>
+            <option value="maior_preco">Maior preço</option>
+          </select>
+        </div>
+        <div id="busca-ativa" class="mb-3"></div>
+        <div class="grade-produtos" id="resultados"></div>
+        <nav aria-label="Páginas do acervo" class="mt-4"><ul class="pagination justify-content-center flex-wrap" id="paginacao"></ul></nav>
+      </div>
+    </div>
+  </main>
+
+  <div id="rodape"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/js/paginas/catalogo.js"></script>
+</body>
+</html>

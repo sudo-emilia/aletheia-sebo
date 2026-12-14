@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS produtos (
     genero          VARCHAR(60)   NULL,
     preco           DECIMAL(10,2) NOT NULL,
     estado          ENUM('novo', 'muito_bom', 'bom', 'regular') NOT NULL,
+    isbn            VARCHAR(13)   NULL COMMENT 'ISBN da edição (livros); usado para mostrar a capa',
     descricao       TEXT          NULL,
     historia        TEXT          NULL COMMENT 'História do exemplar (opcional)',
     selos           JSON          NOT NULL COMMENT 'Lista de características, ex.: ["primeira_edicao"]',

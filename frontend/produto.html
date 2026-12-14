@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Produto — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <div id="topo"></div>
+
+  <main id="conteudo" tabindex="-1" class="largura">
+    <nav aria-label="Caminho" class="pt-4">
+      <ol class="breadcrumb small mb-0" id="caminho">
+        <li class="breadcrumb-item"><a href="/">Início</a></li>
+        <li class="breadcrumb-item"><a href="/catalogo.html">Acervo</a></li>
+      </ol>
+    </nav>
+    <div id="produto" class="py-4" aria-live="polite"><p class="texto-suave">Tirando o exemplar da estante…</p></div>
+
+    <section id="relacionados-secao" class="secao d-none" aria-labelledby="titulo-relacionados">
+      <h2 id="titulo-relacionados" class="h3 mb-4">Na mesma estante</h2>
+      <div class="grade-produtos" id="relacionados"></div>
+    </section>
+  </main>
+
+  <div id="rodape"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/js/paginas/produto.js"></script>
+</body>
+</html>

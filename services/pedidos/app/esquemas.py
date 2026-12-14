@@ -101,6 +101,7 @@ class ProdutoResumo(BaseModel):
     tipo: str
     preco: float
     fotos: list[str]
+    isbn: str | None = None
     exemplar_unico: bool
     estoque: int
 

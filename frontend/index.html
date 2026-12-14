@@ -3,42 +3,104 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Aletheia — Sebo</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600&family=Inter:wght@400&display=swap" rel="stylesheet">
-  <style>
-    body {
-      margin: 0;
-      min-height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background: #F4EBDD;
-      color: #1F2E25;
-      font-family: "Inter", sans-serif;
-      text-align: center;
-    }
-    h1 {
-      font-family: "Playfair Display", serif;
-      font-size: 2.6rem;
-      margin: 0 0 .3rem;
-      letter-spacing: .08em;
-    }
-    .subtitulo { color: #6E4E38; margin: 0 0 1.5rem; }
-    .aviso {
-      display: inline-block;
-      padding: .5rem 1rem;
-      border: 1px solid #D9B26A;
-      border-radius: 4px;
-      color: #7A2E2E;
-    }
-  </style>
+  <title>Aletheia — Sebo · Livros, discos e memórias</title>
+  <meta name="description" content="Sebo virtual de livros usados e novos, autores independentes, vinis, CDs e DVDs. Compre ou troque seus livros.">
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/css/site.css">
 </head>
 <body>
-  <main>
-    <h1>ALETHEIA — SEBO</h1>
-    <p class="subtitulo">Livros, discos e memórias</p>
-    <p class="aviso">Site em construção. Toda história merece encontrar um novo leitor.</p>
+  <div id="topo"></div>
+
+  <main id="conteudo" tabindex="-1">
+    <section class="abertura">
+      <div class="largura py-5 d-flex flex-wrap gap-5 align-items-center" style="padding-block: 4.5rem !important">
+        <div style="flex: 1 1 420px; min-width: 0">
+          <p class="sobretitulo" style="color: var(--dourado)">Um lugar entre histórias</p>
+          <h1>Toda história merece encontrar um novo leitor.</h1>
+          <p class="lead mt-4">Livros usados e novos, autores independentes, vinis, CDs e DVDs. Cada exemplar chega com a sua história e segue para a próxima.</p>
+          <div class="d-flex flex-wrap gap-3 mt-4">
+            <a href="/catalogo.html" class="btn btn-dourado btn-lg">Explorar o acervo</a>
+            <a href="/trocas.html" class="btn btn-contorno-claro btn-lg">Trocar um livro</a>
+          </div>
+        </div>
+        <div class="estante" style="flex: 1 1 440px; min-width: 0" aria-hidden="true">
+          <div class="prateleira" id="prateleira-1"><div class="quadro-grafite"><span class="grafite">lê!</span></div></div>
+          <div class="prateleira" id="prateleira-2"><div class="disco-estante"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="largura">
+      <section class="secao" aria-labelledby="titulo-chegaram">
+        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2 mb-4">
+          <div>
+            <h2 id="titulo-chegaram" class="mb-1">Chegaram esta semana</h2>
+            <p class="frase mb-0">Seu próximo livro pode ter sido o favorito de alguém.</p>
+          </div>
+          <a href="/catalogo.html" class="fw-semibold">Ver todo o acervo →</a>
+        </div>
+        <div class="grade-produtos" id="novidades" aria-live="polite"></div>
+      </section>
+
+      <section class="secao" aria-labelledby="titulo-estantes">
+        <h2 id="titulo-estantes" class="mb-4">Explore por estante</h2>
+        <div class="estantes">
+          <a class="cartao-estante" style="background: var(--vinho)" href="/catalogo.html?tipo=livro_novo&tipo=livro_usado&tipo=independente">
+            <strong>Livros</strong><span>Usados, novos e independentes</span></a>
+          <a class="cartao-estante" style="background: var(--verde)" href="/catalogo.html?tipo=vinil">
+            <strong>Vinis</strong><span>Algumas melodias nunca envelhecem</span></a>
+          <a class="cartao-estante" style="background: var(--madeira)" href="/catalogo.html?tipo=cd">
+            <strong>CDs</strong><span>Álbuns de todas as épocas</span></a>
+          <a class="cartao-estante" style="background: var(--tinta)" href="/catalogo.html?tipo=dvd">
+            <strong>DVDs</strong><span>Histórias também vivem na tela</span></a>
+        </div>
+      </section>
+    </div>
+
+    <section class="faixa-independentes" aria-labelledby="titulo-independentes">
+      <div class="largura py-5 d-flex flex-wrap gap-5 align-items-center" style="padding-block: 4.5rem !important">
+        <div style="flex: 1 1 380px">
+          <h2 id="titulo-independentes" class="grafite">Autores independentes</h2>
+          <p class="fs-5 mt-3" style="color: var(--papel-escuro); max-width: 30rem">Vozes novas, fora das grandes editoras. Toda voz merece encontrar seus leitores.</p>
+          <a href="/catalogo.html?tipo=independente" class="btn btn-lg mt-2" style="background: var(--grafite); color: var(--noite)">Conhecer os autores</a>
+        </div>
+        <div class="capas-independentes" id="independentes" style="flex: 1 1 460px"></div>
+      </div>
+    </section>
+
+    <div class="largura">
+      <section class="secao" aria-labelledby="titulo-troca">
+        <h2 id="titulo-troca">Seu livro pode encontrar um novo leitor</h2>
+        <p class="fs-5 texto-suave mb-4">Troque seus livros com o sebo e receba outro exemplar do acervo ou crédito na loja.</p>
+        <div class="passos">
+          <div class="passo"><span class="numero">1</span><h3>Proponha</h3><p>Envie fotos e o estado do seu livro, e diga o que quer em troca.</p></div>
+          <div class="passo"><span class="numero">2</span><h3>Avaliação</h3><p>O sebo analisa e responde. Você é avisado na hora.</p></div>
+          <div class="passo"><span class="numero">3</span><h3>Livro ou crédito</h3><p>Receba um exemplar do acervo ou crédito para usar quando quiser.</p></div>
+        </div>
+        <a href="/trocas.html" class="btn btn-verde btn-lg mt-4">Propor uma troca</a>
+      </section>
+
+      <section class="secao pb-0" aria-labelledby="titulo-por-que">
+        <div class="por-que">
+          <div style="flex: 0 1 260px">
+            <p id="titulo-por-que" class="sobretitulo mb-1" style="color: var(--texto-suave)">Por que Aletheia?</p>
+            <p class="grego mb-0" lang="grc">ἀλήθεια</p>
+          </div>
+          <div style="flex: 1 1 400px">
+            <p class="fs-5 mb-2">O nome vem do grego antigo e significa <strong>“verdade”</strong>; na filosofia, também <strong>desvelamento</strong>: revelar aquilo que estava oculto.
+              Assim como algo escondido pode ser descoberto, cada livro pode encontrar um novo leitor e iniciar uma nova história.</p>
+            <a href="/sobre.html" class="fw-semibold">Conheça a nossa história →</a>
+          </div>
+        </div>
+      </section>
+    </div>
   </main>
+
+  <div id="rodape"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module" src="/js/paginas/inicio.js"></script>
 </body>
 </html>

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sobre nós — Aletheia Sebo</title>
+  <link rel="stylesheet" href="/vendor/bootstrap/bootstrap.min.css">
+  <link rel="stylesheet" href="/vendor/bootstrap-icons/bootstrap-icons.min.css">
+  <link rel="stylesheet" href="/vendor/fontes/fontes.css">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <div id="topo"></div>
+
+  <main id="conteudo" tabindex="-1" class="largura">
+    <header class="cabeca-pagina">
+      <p class="sobretitulo">Sobre nós</p>
+      <h1>Um lugar entre histórias</h1>
+    </header>
+
+    <article class="texto-longo">
+      <section aria-labelledby="quem-somos">
+        <h2 id="quem-somos" class="mt-0">Quem somos</h2>
+        <p>O Aletheia é um sebo virtual. Reunimos livros usados e novos, obras de autores independentes, discos de vinil, CDs e DVDs que já viveram outras histórias e estão prontos para começar uma nova.</p>
+        <p>Acreditamos que histórias não terminam quando alguém fecha um livro: elas continuam quando encontram novos leitores. Por isso, cada exemplar aparece aqui com o seu estado de conservação, as marcas do tempo e, quando existe, a história de quem o teve antes.</p>
+      </section>
+
+      <section aria-labelledby="o-nome">
+        <h2 id="o-nome">O nome</h2>
+        <p class="grego mb-3" lang="grc">ἀλήθεια</p>
+        <div class="citacao-nome">
+          <p>O nome Aletheia tem origem na língua grega antiga e significa “verdade”. Na filosofia, especialmente nos pensamentos de Martin Heidegger, também está associado à ideia de desvelamento, ou seja, revelar aquilo que estava oculto. Essa ideia representa a essência do nosso sebo virtual: dar uma nova oportunidade a livros e objetos culturais que, muitas vezes, ficam esquecidos nas estantes. Assim como algo que estava escondido pode ser descoberto, cada livro pode encontrar um novo leitor e iniciar uma nova história. O nome simboliza, portanto, a descoberta, a valorização da cultura e a circulação de conhecimento, conectando histórias, pessoas e experiências por meio da literatura, da música e da arte.</p>
+        </div>
+      </section>
+
+      <section aria-labelledby="como-funciona">
+        <h2 id="como-funciona">Como funciona</h2>
+        <div class="passos mt-3">
+          <div class="passo"><span class="numero"><i class="bi bi-bag" aria-hidden="true"></i></span><h3>Comprar</h3>
+            <p>Escolha no acervo e finalize a compra. Exemplares únicos ficam reservados para você enquanto finaliza o pedido.</p></div>
+          <div class="passo"><span class="numero"><i class="bi bi-arrow-left-right" aria-hidden="true"></i></span><h3>Trocar</h3>
+            <p>Proponha a troca de um livro seu. Você recebe um livro do acervo ou crédito na loja, que vale em qualquer compra.</p></div>
+          <div class="passo"><span class="numero"><i class="bi bi-truck" aria-hidden="true"></i></span><h3>Receber</h3>
+            <p>Somos apenas uma loja virtual: tudo é enviado pelos Correios, com frete fixo por região.</p></div>
+        </div>
+        <p class="mt-4">No acervo você encontra <a href="/catalogo.html?tipo=livro_usado">livros usados</a>, <a href="/catalogo.html?tipo=livro_novo">livros novos</a>,
+          <a href="/catalogo.html?tipo=independente">autores independentes</a>, <a href="/catalogo.html?tipo=vinil">vinis</a>,
+          <a href="/catalogo.html?tipo=cd">CDs</a> e <a href="/catalogo.html?tipo=dvd">DVDs</a>.</p>
+      </section>
+
+      <section aria-labelledby="contato">
+        <h2 id="contato">Contato</h2>
+        <ul class="list-unstyled fs-5">
+          <li class="mb-2"><i class="bi bi-instagram me-2" style="color: var(--vinho)" aria-hidden="true"></i><a id="sobre-instagram" rel="noopener" target="_blank"></a></li>
+          <li class="mb-2"><i class="bi bi-envelope me-2" style="color: var(--vinho)" aria-hidden="true"></i><a id="sobre-email"></a></li>
+          <li><i class="bi bi-geo-alt me-2" style="color: var(--vinho)" aria-hidden="true"></i><span id="sobre-cidade"></span> · loja virtual, sem atendimento presencial</li>
+        </ul>
+      </section>
+
+      <p class="frase fs-4 mt-5 mb-0">Histórias ficam ainda melhores quando circulam.</p>
+    </article>
+  </main>
+
+  <div id="rodape"></div>
+
+  <script src="/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script type="module">
+    import { iniciarPagina, $ } from "/js/site.js";
+    import { LOJA } from "/js/config.js";
+
+    iniciarPagina({ ativo: "sobre" });
+    $("#sobre-instagram").href = `https://www.instagram.com/${LOJA.instagram}/`;
+    $("#sobre-instagram").textContent = `@${LOJA.instagram}`;
+    $("#sobre-email").href = `mailto:${LOJA.email}`;
+    $("#sobre-email").textContent = LOJA.email;
+    $("#sobre-cidade").textContent = LOJA.cidade;
+  </script>
+</body>
+</html>

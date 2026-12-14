@@ -20,6 +20,7 @@ class Produto(Base):
     tipo: Mapped[str] = mapped_column(String(20))
     preco: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     fotos: Mapped[list] = mapped_column(JSON, default=list)
+    isbn: Mapped[str | None] = mapped_column(String(13))
     exemplar_unico: Mapped[bool] = mapped_column(default=True)
     estoque: Mapped[int] = mapped_column(default=1)
 

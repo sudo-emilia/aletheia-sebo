@@ -19,6 +19,7 @@ class Produto(Base):
     genero: Mapped[str | None] = mapped_column(String(60))
     preco: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     estado: Mapped[str] = mapped_column(String(20))
+    isbn: Mapped[str | None] = mapped_column(String(13))  # edição do livro, para a capa
     descricao: Mapped[str | None] = mapped_column(Text)
     historia: Mapped[str | None] = mapped_column(Text)  # "história do exemplar"
     selos: Mapped[list] = mapped_column(JSON, default=list)
