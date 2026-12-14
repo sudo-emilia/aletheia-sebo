@@ -1,16 +1,18 @@
 """Formatos de entrada e saída da API de pedidos."""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from . import entrega
 
 UF = Literal[
     "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
     "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 ]
-Status = Literal["pago", "separando", "enviado"]
+Status = Literal["pago", "separando", "enviado", "saiu_entrega", "entregue"]
 
 # Situação de cada item no carrinho
 Situacao = Literal[
@@ -180,6 +182,12 @@ class HistoricoSaida(BaseModel):
     alterado_em: datetime
 
 
+class PosicaoRastreio(BaseModel):
+    descricao: str
+    local: str
+    momento: datetime
+
+
 class PedidoSaida(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -197,12 +205,20 @@ class PedidoSaida(BaseModel):
     criado_em: datetime
     itens: list[ItemPedidoSaida]
     historico: list[HistoricoSaida]
-
+    # Entrega simulada (preenchida a partir do envio)
+    codigo_rastreio: str | None = None
+    previsao_entrega: date | None = None
+    entrega_confirmada_por: Literal["correios", "cliente"] | None = None
+    rastreio: list[PosicaoRastreio] = []
 
     @model_validator(mode="after")
-    def calcular_valor_pago(self):
+    def calcular_campos(self):
         # Valor cobrado no Pix ou no cartão, depois do crédito
         self.valor_pago = round(self.total - self.credito_usado, 2)
+        self.rastreio = [
+            PosicaoRastreio(**p)
+            for p in entrega.posicoes(self.historico, self.endereco, self.entrega_confirmada_por)
+        ]
         return self
 
 
@@ -214,4 +230,6 @@ class PaginaPedidos(BaseModel):
 
 
 class StatusEntrada(BaseModel):
-    status: Literal["separando", "enviado"]
+    """Próximo status pelo painel. A entrega é registrada pelos Correios ou pelo cliente."""
+
+    status: Literal["separando", "enviado", "saiu_entrega"]

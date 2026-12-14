@@ -22,7 +22,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from . import carrinho, frete
+from . import carrinho, entrega, frete
 from . import redis_cliente as rc
 from .esquemas import PagamentoEntrada, PedidoEntrada
 from .modelos import (
@@ -40,8 +40,19 @@ from .modelos import (
 
 log = logging.getLogger("uvicorn.error")
 
-ROTULOS = {"pago": "Pago", "separando": "Separando", "enviado": "Enviado"}
-PROXIMO_STATUS = {"pago": "separando", "separando": "enviado"}
+ROTULOS = {
+    "pago": "Pago", "separando": "Separando", "enviado": "Enviado",
+    "saiu_entrega": "Saiu para entrega", "entregue": "Entregue",
+}
+# Mudanças permitidas para cada um. O administrador vai até "Saiu para entrega"
+# (fazendo o papel dos Correios na demonstração); a entrega é registrada pelos
+# Correios (simulados, tarefa em correios.py) ou pelo cliente.
+PERMITIDOS = {
+    "admin": {"pago": {"separando"}, "separando": {"enviado"}, "enviado": {"saiu_entrega"}},
+    "correios": {"enviado": {"saiu_entrega", "entregue"}, "saiu_entrega": {"entregue"}},
+    "cliente": {"enviado": {"entregue"}, "saiu_entrega": {"entregue"}},
+}
+CORREIOS = {"id": None, "nome": "Correios"}
 CARTAO_RECUSADO = "0002"  # final do cartão de teste recusado
 
 
@@ -242,53 +253,107 @@ async def _finalizar(usuario_id: int, entrada: PedidoEntrada, sessao: AsyncSessi
     return await sessao.get(Pedido, pedido.id, populate_existing=True)
 
 
-async def alterar_status(
-    pedido_id: int, novo: str, admin: dict, sessao: AsyncSession
-) -> Pedido:
-    """Avança o status (Pago → Separando → Enviado), registrando quem alterou.
+def _dados_evento(pedido: Pedido, novo: str, quem: str | None) -> dict:
+    return {
+        "pedido_id": pedido.id, "usuario_id": pedido.usuario_id, "status": novo,
+        "alterado_por_nome": quem, "destinatario": "usuario",
+    }
 
-    Se dois administradores alterarem o mesmo pedido ao mesmo tempo, o UPDATE
-    condicional (somente se o status ainda for o lido) deixa passar só o primeiro.
+
+async def _mudar_status(
+    pedido_id: int, novo: str, autor: dict, sessao: AsyncSession, *, origem: str
+) -> Pedido:
+    """Muda o status do pedido, registrando quem alterou e gerando os eventos.
+
+    `origem` é admin, correios ou cliente. Se duas mudanças chegarem ao mesmo
+    tempo (dois admins; os Correios e o cliente na entrega; as duas réplicas
+    rodando a tarefa dos Correios), o UPDATE condicional (somente se o status
+    ainda for o lido) deixa passar só a primeira.
     """
     pedido = await sessao.get(Pedido, pedido_id)
-    if pedido is None:
+    if pedido is None or (origem == "cliente" and pedido.usuario_id != autor["id"]):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Pedido não encontrado.")
     atual = pedido.status
 
-    if PROXIMO_STATUS.get(atual) == novo:
+    if novo in PERMITIDOS[origem].get(atual, set()):
+        momento = entrega.agora()
+        valores = {"status": novo}
+        if novo == "enviado":
+            valores["codigo_rastreio"] = entrega.novo_codigo()
+            valores["previsao_entrega"] = entrega.previsao(pedido.endereco, momento.date())
+        if novo == "entregue":
+            valores["entrega_confirmada_por"] = origem
         resultado = await sessao.execute(
             update(Pedido)
             .where(Pedido.id == pedido_id, Pedido.status == atual)
-            .values(status=novo)
+            .values(**valores)
             .execution_options(synchronize_session=False)
         )
         if resultado.rowcount == 1:
+            quem = autor.get("nome")
             sessao.add(HistoricoStatus(
-                pedido_id=pedido_id, status=novo,
-                alterado_por=admin["id"], alterado_por_nome=admin.get("nome"),
+                pedido_id=pedido_id, status=novo, alterado_por=autor["id"],
+                alterado_por_nome=quem, alterado_em=momento,
             ))
-            sessao.add(EventoSaida(tipo="pedido.status", dados={
-                "pedido_id": pedido_id, "usuario_id": pedido.usuario_id, "status": novo,
-                "alterado_por_nome": admin.get("nome"), "destinatario": "usuario",
-            }))
+            dados = _dados_evento(pedido, novo, quem)
+            codigo = valores.get("codigo_rastreio") or pedido.codigo_rastreio
+            if novo == "enviado":
+                dados.update(codigo_rastreio=codigo,
+                             previsao_entrega=valores["previsao_entrega"].isoformat())
+                sessao.add(EventoSaida(tipo="pedido.status", dados=dados))
+            elif novo == "saiu_entrega":
+                dados.update(codigo_rastreio=codigo,
+                             destino=f"{pedido.endereco.get('cidade')}/{pedido.endereco.get('uf')}")
+                sessao.add(EventoSaida(tipo="pedido.saiu_entrega", dados=dados))
+            elif novo == "entregue":
+                # Comprovante: código, data e hora da entrega e quem a registrou
+                dados.update(codigo_rastreio=codigo, entregue_em=momento.isoformat(),
+                             confirmada_por=origem,
+                             destinatario_nome=pedido.endereco.get("destinatario"))
+                sessao.add(EventoSaida(tipo="pedido.entregue", dados=dados))
+                sessao.add(EventoSaida(tipo="pedido.entregue", dados={**dados, "destinatario": "admins"}))
+            else:
+                sessao.add(EventoSaida(tipo="pedido.status", dados=dados))
             await sessao.commit()
             return await sessao.get(Pedido, pedido_id, populate_existing=True)
         await sessao.rollback()
 
-    # Não avançou: o pedido já tinha esse status, ou outro admin alterou antes
+    # Não mudou: o pedido já tinha esse status, ou outra pessoa alterou antes
     registro = await sessao.scalar(
         select(HistoricoStatus)
         .where(HistoricoStatus.pedido_id == pedido_id, HistoricoStatus.status == novo)
         .execution_options(populate_existing=True)
     )
     if registro is not None:
-        quem = registro.alterado_por_nome or "outro administrador"
+        if origem == "cliente" and registro.alterado_por == autor["id"]:
+            por_quem = "por você"
+        elif registro.alterado_por is None:
+            por_quem = "pelos Correios" if registro.alterado_por_nome == CORREIOS["nome"] else "pelo sistema"
+        else:
+            por_quem = f"por {registro.alterado_por_nome or 'outra pessoa'}"
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Este pedido já foi marcado como \"{ROTULOS[novo]}\" por {quem}.",
+            f"Este pedido já foi marcado como \"{ROTULOS[novo]}\" {por_quem}.",
         )
     pedido = await sessao.get(Pedido, pedido_id, populate_existing=True)
-    raise HTTPException(
-        status.HTTP_409_CONFLICT,
-        f"O pedido está como \"{ROTULOS[pedido.status]}\" e não pode passar para \"{ROTULOS[novo]}\".",
-    )
+    if origem == "cliente":
+        mensagem = "O recebimento só pode ser confirmado depois que o pedido for enviado."
+    else:
+        mensagem = (f"O pedido está como \"{ROTULOS[pedido.status]}\" "
+                    f"e não pode passar para \"{ROTULOS[novo]}\".")
+    raise HTTPException(status.HTTP_409_CONFLICT, mensagem)
+
+
+async def alterar_status(pedido_id: int, novo: str, admin: dict, sessao: AsyncSession) -> Pedido:
+    """Avança o status pelo painel: Pago → Separando → Enviado → Saiu para entrega."""
+    return await _mudar_status(pedido_id, novo, admin, sessao, origem="admin")
+
+
+async def confirmar_recebimento(pedido_id: int, usuario: dict, sessao: AsyncSession) -> Pedido:
+    """O cliente avisa que recebeu o pedido ("Recebi meu pedido")."""
+    return await _mudar_status(pedido_id, "entregue", usuario, sessao, origem="cliente")
+
+
+async def registrar_correios(pedido_id: int, novo: str, sessao: AsyncSession) -> Pedido:
+    """Atualização dos Correios simulados (saiu para entrega ou entregue)."""
+    return await _mudar_status(pedido_id, novo, CORREIOS, sessao, origem="correios")

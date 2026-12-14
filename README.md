@@ -24,6 +24,7 @@ Oferecer um espaço digital onde itens culturais usados e novos possam circular 
 - Catálogo por categorias, com pesquisa e filtros (título, autor, gênero, artista, categoria, preço, estado de conservação)
 - Página de detalhes do produto, com fotos, estado, selos e a "história do exemplar"
 - Carrinho com reserva temporária dos exemplares e compra com pagamento simulado
+- Entrega simulada pelos Correios: código de rastreio, previsão de entrega, aviso de entrega e "Recebi meu pedido"
 - Troca de livros entre o usuário e o sebo, com crédito na loja
 - Lista de desejos com aviso em tempo real quando o item chega
 - Área do usuário: pedidos, trocas, crédito, endereços e notificações
@@ -102,6 +103,8 @@ aletheia-sebo/
 │   │       ├── compra.py     # Finalização da compra, crédito e status do pedido
 │   │       ├── redis_cliente.py # Carrinho e reservas (scripts Lua) no Redis
 │   │       ├── frete.py      # Tabela de frete por região
+│   │       ├── entrega.py    # Entrega simulada: código de rastreio, previsão e posições
+│   │       ├── correios.py   # Correios simulados: saída para entrega e entrega no dia da previsão
 │   │       ├── autenticacao.py # Verificação do token JWT
 │   │       ├── banco.py      # Conexão com o MySQL
 │   │       ├── modelos.py    # Tabelas
@@ -362,7 +365,24 @@ flowchart TD
 
 **Frete.** Preço fixo por região, a partir da cidade do sebo (`SEBO_CIDADE` / `SEBO_UF`, Januária/MG): mesma cidade R$ 10,00, mesmo estado R$ 18,00, outros estados R$ 28,00. A comparação da cidade ignora acentos e maiúsculas. Não há integração com os Correios.
 
-**Status do pedido:** Pago → Separando → Enviado, alterado por um administrador. Cada mudança fica em `pedidos_historico`, com quem alterou e quando. Se dois administradores alteram o mesmo pedido ao mesmo tempo, o `UPDATE` condicional (somente se o status ainda for o lido) aceita só o primeiro; o segundo recebe, por exemplo, "Este pedido já foi marcado como "Separando" por Maria."
+**Status do pedido:** Pago → Separando → Enviado → Saiu para entrega → Entregue. O administrador avança até "Saiu para entrega", fazendo o papel dos Correios na demonstração; "Entregue" é registrado pelos Correios (simulados) ou pelo cliente, e o painel só acompanha. Cada mudança fica em `pedidos_historico`, com quem alterou e quando. Se dois administradores alteram o mesmo pedido ao mesmo tempo, o `UPDATE` condicional (somente se o status ainda for o lido) aceita só o primeiro; o segundo recebe, por exemplo, "Este pedido já foi marcado como "Separando" por Maria."
+
+**Entrega simulada.** Não há integração com os Correios: uma tarefa do serviço de pedidos faz o papel deles.
+
+```mermaid
+flowchart LR
+    S[Separando] -->|admin| E[Enviado<br/>código + previsão]
+    E -->|admin ou Correios: dia da previsão| SE[Saiu para entrega]
+    SE -->|Correios| EN[Entregue]
+    E -->|cliente: Recebi meu pedido| EN
+    SE -->|cliente: Recebi meu pedido| EN
+```
+
+- **Envio:** ao marcar "Enviado", o pedido recebe um código de rastreio fictício no formato dos Correios (`AL` + 8 dígitos + dígito verificador + `BR`, por exemplo `AL150642583BR`) e uma previsão de entrega em dias úteis, conforme a região do destino: mesma cidade 2, mesmo estado 4, outros estados 8 (`PRAZO_MESMA_CIDADE`, `PRAZO_MESMO_ESTADO`, `PRAZO_OUTROS_ESTADOS`).
+- **Correios simulados (`correios.py`):** a cada minuto, a tarefa confere os pedidos a caminho. No dia da previsão, o pedido sai para entrega a partir das 8h (`CORREIOS_HORA_SAIDA`) e é entregue a partir das 14h (`CORREIOS_HORA_ENTREGA`); com a previsão vencida, é entregue direto. A tarefa roda nas duas réplicas de pedidos; o `UPDATE` condicional garante que só uma registre cada mudança, sem eventos repetidos.
+- **Recebi meu pedido:** o cliente pode confirmar a entrega antes dos Correios, em "Minha conta → Meus pedidos". O pedido guarda quem informou a entrega (`entrega_confirmada_por`: `correios` ou `cliente`). Se o cliente e os Correios registram ao mesmo tempo, vale só o primeiro; o outro recebe "Este pedido já foi marcado como "Entregue" pelos Correios."
+- **Rastreio:** as posições (objeto postado na cidade do sebo, saiu para entrega e entregue na cidade do destino) são montadas a partir do histórico do pedido e aparecem em "Minha conta → Meus pedidos" e nos detalhes do pedido no painel.
+- **Avisos:** só nos momentos importantes. "Enviado" leva o código e a previsão; "Saiu para entrega" avisa o cliente em tempo real e por e-mail; "Entregue" avisa o cliente e os administradores em tempo real, e o e-mail do cliente traz o comprovante de entrega (pedido, código, data, hora e recebedor).
 
 ### API de pedidos
 
@@ -383,9 +403,10 @@ Documentação interativa (Swagger): `http://localhost/api/pedidos/docs`
 | GET | `/api/pedidos/frete?cidade=&uf=` | público | Frete de um destino |
 | POST | `/api/pedidos/pedidos` | login | Finaliza a compra (`endereco_id`, `usar_credito` e `pagamento`) |
 | GET | `/api/pedidos/pedidos` | login | Pedidos do usuário |
-| GET | `/api/pedidos/pedidos/{id}` | login | Detalhes de um pedido, com o histórico de status |
+| GET | `/api/pedidos/pedidos/{id}` | login | Detalhes de um pedido, com o histórico de status, o código de rastreio, a previsão e as posições da entrega |
+| POST | `/api/pedidos/pedidos/{id}/recebido` | login | "Recebi meu pedido": o cliente confirma a entrega de um pedido enviado |
 | GET | `/api/pedidos/admin/pedidos?status=` | admin | Todos os pedidos, com filtro por status |
-| PUT | `/api/pedidos/admin/pedidos/{id}/status` | admin | Avança o status (`separando`, `enviado`) |
+| PUT | `/api/pedidos/admin/pedidos/{id}/status` | admin | Avança o status (`separando`, `enviado`, `saiu_entrega`); a entrega é registrada pelos Correios simulados ou pelo cliente |
 | GET | `/api/pedidos/saude` | público | Estado da réplica, do MySQL e do Redis |
 
 **Crédito de troca no pedido:** com `usar_credito: true`, o saldo cobre o total ou parte dele, e o restante é cobrado no Pix ou no cartão. Quando o crédito cobre tudo, o pagamento é dispensado e o pedido fica com `metodo_pagamento` = `credito`. O saldo é descontado na mesma transação da baixa do estoque, com `UPDATE` condicional (`saldo >= valor`). O pedido informa `credito_usado` e `valor_pago`.
@@ -447,7 +468,9 @@ flowchart LR
 | `troca.aceita`, `troca.recusada`, `troca.cancelada` | Decisão sobre a proposta |
 | `troca.recebida`, `credito.liberado` | O livro chegou e o crédito foi liberado |
 | `troca.concluida` | Troca encerrada |
-| `pedido.criado`, `pedido.status` | Compra finalizada e mudança de status |
+| `pedido.criado`, `pedido.status` | Compra finalizada e mudança de status (separando, enviado com código e previsão) |
+| `pedido.saiu_entrega` | O pedido saiu para entrega |
+| `pedido.entregue` | Pedido entregue, com o comprovante; um evento para o cliente e outro para os administradores |
 | `produto.cadastrado` | Produto cadastrado no acervo (pelo catálogo ou a partir de uma troca) |
 | `produto.disponivel` | Produto esgotado voltou a ter estoque |
 | `desejo.disponivel` | Um item da lista de desejos de um leitor chegou |
@@ -512,7 +535,7 @@ Mensagens enviadas ao navegador:
 O serviço `email` envia os e-mails por SMTP para o **Mailpit**, um servidor de e-mail de teste. As mensagens são enviadas de verdade, mas ficam numa caixa de entrada web (`http://localhost:8025`) e não chegam a endereços reais.
 
 - **Destinatário:** somente o cliente (os administradores recebem os avisos pelo painel). O nome e o e-mail vêm da tabela `usuarios`.
-- **Quando:** item da lista de desejos disponível; pedido confirmado, pedido em separação e enviado; contraproposta, aceite, recusa e cancelamento da troca pelo sebo, livro recebido, crédito liberado e troca concluída; redefinição de senha.
+- **Quando:** item da lista de desejos disponível; pedido confirmado, em separação, enviado (com código de rastreio e previsão), saiu para entrega e entregue (com o comprovante de entrega); contraproposta, aceite, recusa e cancelamento da troca pelo sebo, livro recebido, crédito liberado e troca concluída; redefinição de senha.
 - **Formato:** HTML com a identidade visual do sebo, mais uma versão em texto simples. Os links usam `SITE_URL`, o endereço público do site.
 - **Redefinição de senha:** o evento `usuario.senha_esqueci` leva apenas o id do usuário. O serviço de e-mail lê o código no Redis (`usuarios:redefinicao:usuario:{id}`) na hora do envio, então o código nunca é gravado no MySQL nem passa pela fila. Se o código já expirou, o e-mail não é enviado.
 - **Mailpit fora do ar:** os e-mails esperam na fila `email` e são enviados quando ele voltar.
@@ -609,7 +632,7 @@ O site é feito em HTML, CSS e JavaScript (módulos ES, sem framework), com Boot
 | Acervo (`/catalogo.html`) | Filtros na lateral (no celular, em um painel): tipo, preço, estado, gênero, características e disponível para troca; ordenação e paginação. Os filtros ficam na URL |
 | Produto (`/produto.html?id=`) | Fotos (ou capa ilustrada pelo tipo), preço, estado, selos, história do exemplar, Comprar, lista de desejos e Propor troca (só livros) |
 | Carrinho (`/carrinho.html`) | Itens com a situação de cada um, prazo da reserva com contagem regressiva e checkout em 3 passos: endereço, pagamento simulado (com uso do crédito de troca) e confirmação |
-| Minha conta (`/minha-conta.html?aba=`) | Abas Meus pedidos, Minhas trocas, Lista de desejos, Crédito, Endereços, Meus dados e Notificações |
+| Minha conta (`/minha-conta.html?aba=`) | Abas Meus pedidos (com rastreio, previsão, "Recebi meu pedido" e comprovante de entrega), Minhas trocas, Lista de desejos, Crédito, Endereços, Meus dados e Notificações |
 | Trocas (`/trocas.html`) | Regras da troca e formulário: sobre o livro (até 5 fotos), endereço de origem (frete) e o que o leitor quer em troca |
 | Sobre nós (`/sobre.html`) | Quem somos, o nome, como funciona e contato com o Instagram |
 | Nova senha (`/redefinir-senha.html?codigo=`) | Página aberta pelo link do e-mail de "Esqueci minha senha" |
@@ -641,7 +664,7 @@ O painel fica em `http://localhost/admin/`. É feito em HTML, CSS e JavaScript, 
 | Login | Entrada só para contas de administrador |
 | Visão geral | Aviso sobre o site, números do dia, estoque baixo e obras mais desejadas; atualiza a cada 15 segundos |
 | Produtos | Busca, cadastro e alteração (com fotos, selos, história do exemplar, exemplar único ou estoque) e remoção |
-| Pedidos | Filtro por status, detalhes do pedido com o histórico (quem alterou e quando) e avanço Pago → Separando → Enviado |
+| Pedidos | Filtro por status, detalhes do pedido com o histórico (quem alterou e quando) e o rastreio, e avanço Pago → Separando → Enviado → Saiu para entrega; a entrega aparece sozinha quando os Correios ou o cliente a registram |
 | Trocas | Fila de propostas, negociação (aceitar com o valor do crédito, recusar, contraproposta), recebimento do livro e cadastro do livro recebido no acervo |
 | Usuários | Consulta das contas e criação de outros administradores |
 | Status do sistema | Link discreto no rodapé do menu; réplicas, cache, filas e consumidores, atualizados a cada 3 segundos |
@@ -858,6 +881,24 @@ curl -s http://localhost/api/email/estatisticas
 docker compose stop mailpit
 docker compose exec rabbitmq rabbitmqctl list_queues name messages   # "email" acumula
 docker compose start mailpit
+```
+
+Verificação da entrega simulada (tokens `ANA` e `ADMIN`; pedido 1 da Ana já marcado como "Separando"):
+
+```bash
+# Envio: o pedido recebe o código de rastreio e a previsão de entrega
+curl -s -X PUT http://localhost/api/pedidos/admin/pedidos/1/status -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" -d '{"status": "enviado"}' | jq '{status, codigo_rastreio, previsao_entrega, rastreio}'
+
+# Saiu para entrega (o admin faz o papel dos Correios; aviso em tempo real e e-mail para a Ana)
+curl -s -X PUT http://localhost/api/pedidos/admin/pedidos/1/status -H "Authorization: Bearer $ADMIN" \
+  -H "Content-Type: application/json" -d '{"status": "saiu_entrega"}' | jq .status
+
+# O cliente confirma o recebimento; o comprovante chega ao Mailpit e o aviso aparece também para os admins
+curl -s -X POST http://localhost/api/pedidos/pedidos/1/recebido -H "Authorization: Bearer $ANA" | jq '{status, entrega_confirmada_por}'
+
+# Uma segunda confirmação recebe 409: "Este pedido já foi marcado como "Entregue" por você."
+curl -s -X POST http://localhost/api/pedidos/pedidos/1/recebido -H "Authorization: Bearer $ANA" | jq .detail
 ```
 
 ### 6.2. Deploy na AWS

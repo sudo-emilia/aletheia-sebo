@@ -6,6 +6,7 @@ chegam apenas pelo painel, em tempo real.
 """
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from html import escape
 
 from .config import config
@@ -25,6 +26,20 @@ class Email:
 def reais(valor) -> str:
     texto = f"{float(valor):,.2f}"
     return "R$ " + texto.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def data_br(iso: str | None) -> str:
+    """Data ISO (2026-12-18) no formato 18/12/2026."""
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
+def data_hora_br(iso: str | None) -> str:
+    """Data e hora ISO no formato 18/12/2026 às 14:20."""
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y às %H:%M")
 
 
 def _link(caminho: str) -> str:
@@ -108,8 +123,32 @@ def _pedido(tipo: str, d: dict) -> Email | None:
             return Email(f"Pedido nº {numero} em separação", "Estamos separando seu pedido",
                          [f"O pedido nº {numero} está sendo separado e embalado com cuidado."], *botao)
         if d.get("status") == "enviado":
-            return Email(f"Pedido nº {numero} enviado", "Seu pedido está a caminho",
-                         [f"O pedido nº {numero} foi enviado pelos Correios."], *botao)
+            paragrafos = [f"O pedido nº {numero} foi enviado pelos Correios."]
+            if d.get("codigo_rastreio"):
+                paragrafos.append(f"Código de rastreio: {d['codigo_rastreio']}.")
+            if d.get("previsao_entrega"):
+                paragrafos.append(f"Previsão de entrega: {data_br(d['previsao_entrega'])}.")
+            paragrafos.append("A posição da entrega aparece em Minha conta, em Meus pedidos.")
+            return Email(f"Pedido nº {numero} enviado", "Seu pedido está a caminho", paragrafos, *botao)
+    if tipo == "pedido.saiu_entrega":
+        return Email(f"Pedido nº {numero} saiu para entrega", "Seu pedido saiu para entrega",
+                     [f"O pedido nº {numero} (código {d.get('codigo_rastreio', '')}) saiu para entrega "
+                      f"em {d.get('destino', 'sua cidade')} e deve chegar hoje.",
+                      "Se não houver ninguém para receber, os Correios tentam de novo no próximo dia útil."],
+                     *botao)
+    if tipo == "pedido.entregue":
+        if d.get("destinatario", "usuario") != "usuario":
+            return None
+        origem = ("Confirmado por você em Minha conta." if d.get("confirmada_por") == "cliente"
+                  else "Entrega informada pelos Correios.")
+        return Email(f"Pedido nº {numero} entregue", "Pedido entregue",
+                     [f"O pedido nº {numero} foi entregue. Esperamos que cada página e cada faixa "
+                      "encontrem um bom lugar na sua estante.",
+                      "Comprovante de entrega",
+                      f"Pedido: nº {numero} · Código de rastreio: {d.get('codigo_rastreio', '')}",
+                      f"Entregue em: {data_hora_br(d.get('entregue_em'))}"
+                      + (f" · Recebedor: {d['destinatario_nome']}" if d.get("destinatario_nome") else ""),
+                      origem], *botao)
     return None
 
 

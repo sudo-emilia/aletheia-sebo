@@ -1,6 +1,6 @@
 """Tabelas usadas pelo serviço de pedidos no MySQL."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import JSON, ForeignKey, Numeric, String, func
@@ -50,13 +50,18 @@ class Pedido(Base):
     endereco_id: Mapped[int | None]
     # Cópia do endereço no momento da compra
     endereco: Mapped[dict] = mapped_column(JSON)
-    status: Mapped[str] = mapped_column(String(10), default="pago")
+    status: Mapped[str] = mapped_column(String(15), default="pago")
     metodo_pagamento: Mapped[str] = mapped_column(String(10))
     cartao_final: Mapped[str | None] = mapped_column(String(4))
     subtotal: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     frete: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     credito_usado: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("0"))
     total: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    # Entrega simulada: código fictício no formato dos Correios e previsão em dias úteis
+    codigo_rastreio: Mapped[str | None] = mapped_column(String(13))
+    previsao_entrega: Mapped[date | None]
+    # Quem registrou a entrega: os Correios (pelo painel) ou o próprio cliente
+    entrega_confirmada_por: Mapped[str | None] = mapped_column(String(10))
     criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
     atualizado_em: Mapped[datetime] = mapped_column(
         server_default=func.now(), onupdate=func.now()
@@ -93,7 +98,7 @@ class HistoricoStatus(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pedido_id: Mapped[int] = mapped_column(ForeignKey("pedidos.id"))
-    status: Mapped[str] = mapped_column(String(10))
+    status: Mapped[str] = mapped_column(String(15))
     alterado_por: Mapped[int | None]
     alterado_por_nome: Mapped[str | None] = mapped_column(String(120))
     alterado_em: Mapped[datetime] = mapped_column(server_default=func.now())

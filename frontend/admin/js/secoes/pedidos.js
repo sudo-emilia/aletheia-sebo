@@ -1,20 +1,30 @@
-// Pedidos: filtro por status, detalhes e avanço do status (Pago → Separando → Enviado).
+// Pedidos: filtro por status, detalhes e avanço do status
+// (Pago → Separando → Enviado → Saiu para entrega). "Saiu para entrega" faz o papel
+// dos Correios na demonstração. "Entregue" chega sozinho: é registrado pelos Correios
+// (simulados) ou pelo cliente, e o painel só acompanha.
 
-import { dataHora, escapar, reais, ROTULOS } from "/js/api.js";
+import { dataCurta, dataHora, escapar, reais, ROTULOS } from "/js/api.js";
 import { abrirJanela, atualizarContadores, avisar, chamar } from "../painel.js";
 
-const PROXIMO = { pago: "separando", separando: "enviado" };
-const ACAO = { separando: "Marcar como separando", enviado: "Marcar como enviado" };
+const PROXIMOS = { pago: ["separando"], separando: ["enviado"], enviado: ["saiu_entrega"] };
+const ACAO = { separando: "Marcar como separando", enviado: "Marcar como enviado", saiu_entrega: "Saiu para entrega (Correios)" };
+const AVISO = {
+  separando: "O cliente foi avisado.", enviado: "Código de rastreio gerado e cliente avisado.",
+  saiu_entrega: "O cliente foi avisado. A entrega será confirmada pelo cliente ou pelos Correios.",
+};
 let alvo = null;
 let filtro = "pago";
 
 const etiqueta = (status) => `<span class="status-pedido st-${status}">${ROTULOS.pedido[status]}</span>`;
 
-async function avancar(pedido, aoTerminar) {
-  const novo = PROXIMO[pedido.status];
+const botoes = (pedido, tamanho = "") => (PROXIMOS[pedido.status] || []).map((novo, i) => `
+  <button type="button" class="btn ${tamanho} ${i === 0 ? "btn-verde" : "btn-outline-secondary"} text-nowrap"
+    data-avancar="${pedido.id}" data-novo="${novo}">${ACAO[novo]}</button>`).join(" ");
+
+async function avancar(pedido, novo, aoTerminar) {
   try {
     await chamar(`/api/pedidos/admin/pedidos/${pedido.id}/status`, { metodo: "PUT", corpo: { status: novo } });
-    avisar(`Pedido nº ${pedido.id}: ${ROTULOS.pedido[novo]}. O cliente foi avisado.`);
+    avisar(`Pedido nº ${pedido.id}: ${ROTULOS.pedido[novo]}. ${AVISO[novo]}`);
   } catch (erro) {
     // 409: outro administrador alterou o pedido antes
     avisar(erro.message, "erro");
@@ -32,7 +42,14 @@ function detalhes(pedido) {
   const historico = pedido.historico.map((h) => `
     <li><strong>${ROTULOS.pedido[h.status]}</strong>
       <div class="quem">${h.alterado_por_nome ? `por ${escapar(h.alterado_por_nome)} · ` : ""}${dataHora(h.alterado_em)}</div></li>`).join("");
-  const novo = PROXIMO[pedido.status];
+  const rastreio = pedido.codigo_rastreio ? `
+    <h3 class="h6 mt-3">Rastreio (simulação dos Correios)</h3>
+    <p class="small mb-2"><span class="rastreio-codigo fw-semibold">${escapar(pedido.codigo_rastreio)}</span><br>
+      ${pedido.status === "entregue"
+        ? `Entregue · ${pedido.entrega_confirmada_por === "cliente" ? "confirmado pelo cliente" : "informado pelos Correios"}`
+        : `Previsão de entrega: ${dataCurta(pedido.previsao_entrega)}`}</p>
+    <ul class="rastreio">${pedido.rastreio.map((r) => `
+      <li>${escapar(r.descricao)}<div class="quando">${escapar(r.local)} · ${dataHora(r.momento)}</div></li>`).join("")}</ul>` : "";
 
   const { el, modal } = abrirJanela(`
     <div class="modal-header"><h2 class="modal-title h5">Pedido nº ${pedido.id} ${etiqueta(pedido.status)}</h2>
@@ -56,15 +73,18 @@ function detalhes(pedido) {
             ${escapar(e.bairro)} · ${escapar(e.cidade)}/${escapar(e.uf)}<br>CEP ${escapar(e.cep)} · ${escapar(e.telefone || "")}</p>
           <h3 class="h6">Histórico</h3>
           <ul class="historico">${historico}</ul>
+          ${rastreio}
         </div>
       </div>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Fechar</button>
-      ${novo ? `<button type="button" class="btn btn-verde" data-avancar>${ACAO[novo]}</button>` : ""}
+      ${botoes(pedido)}
     </div>`);
-  const botao = el.querySelector("[data-avancar]");
-  if (botao) botao.onclick = () => { botao.disabled = true; avancar(pedido, () => modal.hide()); };
+  el.querySelectorAll("[data-avancar]").forEach((b) => (b.onclick = () => {
+    el.querySelectorAll("[data-avancar]").forEach((x) => (x.disabled = true));
+    avancar(pedido, b.dataset.novo, () => modal.hide());
+  }));
 }
 
 async function listar() {
@@ -85,18 +105,24 @@ async function listar() {
           <td>${escapar(p.endereco.destinatario)}<div class="small text-secundario">${escapar(p.endereco.cidade)}/${escapar(p.endereco.uf)}</div></td>
           <td>${p.itens.map((i) => escapar(i.titulo)).join(", ")}</td>
           <td class="text-end">${reais(p.total)}</td>
-          <td>${etiqueta(p.status)}</td>
-          <td class="text-end">${PROXIMO[p.status] ? `<button class="btn btn-sm btn-verde text-nowrap" data-avancar="${p.id}">${ACAO[PROXIMO[p.status]]}</button>` : ""}</td>
+          <td>${etiqueta(p.status)}${p.codigo_rastreio ? `<div class="small rastreio-codigo text-secundario">${escapar(p.codigo_rastreio)}</div>` : ""}</td>
+          <td class="text-end">${botoes(p, "btn-sm")}</td>
         </tr>`).join("")}
       </tbody></table></div>`;
   const porId = Object.fromEntries(dados.itens.map((p) => [p.id, p]));
   caixa.querySelectorAll("[data-ver]").forEach((b) => (b.onclick = () => detalhes(porId[b.dataset.ver])));
-  caixa.querySelectorAll("[data-avancar]").forEach((b) => (b.onclick = () => { b.disabled = true; avancar(porId[b.dataset.avancar]); }));
+  caixa.querySelectorAll("[data-avancar]").forEach((b) => (b.onclick = () => {
+    caixa.querySelectorAll(`[data-avancar="${b.dataset.avancar}"]`).forEach((x) => (x.disabled = true));
+    avancar(porId[b.dataset.avancar], b.dataset.novo);
+  }));
 }
 
 export async function mostrar(conteudo) {
   alvo = conteudo;
-  const filtros = [["pago", "Para separar"], ["separando", "Para enviar"], ["enviado", "Enviados"], ["", "Todos"]];
+  const filtros = [
+    ["pago", "Para separar"], ["separando", "Para enviar"], ["enviado", "Enviados"],
+    ["saiu_entrega", "Saíram para entrega"], ["entregue", "Entregues"], ["", "Todos"],
+  ];
   conteudo.innerHTML = `
     <div class="btn-group filtros mb-3" role="group" aria-label="Filtrar pedidos">
       ${filtros.map(([v, r]) => `<button class="btn btn-sm ${v === filtro ? "active" : ""}" data-filtro="${v}">${r}</button>`).join("")}

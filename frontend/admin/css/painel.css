@@ -95,6 +95,14 @@ a.cartao:hover { border-color: var(--dourado); }
 .st-pago, .st-enviada { background: #FFF4D6; color: #7A5A00; }
 .st-separando, .st-em_analise, .st-contraproposta { background: #E3ECF7; color: #24476B; }
 .st-enviado, .st-aceita, .st-recebida, .st-concluida { background: #E6F2EA; color: #1E5C36; }
+.st-saiu_entrega { background: #F3E6D8; color: #6E4E38; }
+.st-entregue { background: #1F2E25; color: #F4EBDD; }
+.rastreio-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; }
+.rastreio { list-style: none; padding: 0; margin: 0; }
+.rastreio li { padding: .35rem 0 .35rem 1.1rem; border-left: 2px solid #D8CDBE; position: relative; font-size: .85rem; }
+.rastreio li::before { content: ""; position: absolute; left: -6px; top: .7rem; width: 10px; height: 10px; border-radius: 50%; background: #D8CDBE; }
+.rastreio li:first-child::before { background: #1E5C36; }
+.rastreio .quando { color: #6c757d; font-size: .78rem; }
 .st-recusada, .st-cancelada { background: #EEE; color: #555; }
 
 .filtros .btn { border-color: var(--borda); color: var(--madeira); }

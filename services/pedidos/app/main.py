@@ -5,6 +5,7 @@ tempo atrás do Nginx; o carrinho e as reservas ficam no Redis e os pedidos no
 MySQL, por isso qualquer réplica atende qualquer usuário.
 """
 
+import asyncio
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -13,7 +14,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from redis.exceptions import RedisError
 
-from . import redis_cliente
+from . import correios, redis_cliente
 from .banco import motor
 from .config import config
 from .rotas import router
@@ -23,7 +24,9 @@ log = logging.getLogger("uvicorn.error")
 
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
+    tarefa = asyncio.create_task(correios.rodar())
     yield
+    tarefa.cancel()
     await motor.dispose()
     await redis_cliente.redis.aclose()
 

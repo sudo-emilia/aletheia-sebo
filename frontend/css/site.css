@@ -280,6 +280,13 @@ a:focus-visible, button:focus-visible, .btn:focus-visible, input:focus-visible, 
 .linha-tempo li.feito { color: var(--verde-medio); font-weight: 600; }
 .linha-tempo li.feito::before { background: var(--verde-medio); border-color: var(--verde-medio); }
 .linha-tempo li.feito::after { background: var(--verde-medio); }
+/* Rastreio simulado do pedido */
+.rastreio-caixa { background: var(--papel-claro); border: 1px solid var(--borda); border-left: 4px solid var(--verde-medio); border-radius: 6px; padding: .75rem 1rem; }
+.rastreio-caixa .bi { color: var(--verde-medio); margin-right: .25rem; }
+.codigo-rastreio { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; letter-spacing: .04em; }
+.rastreio-lista { list-style: none; padding: 0 0 0 1rem; border-left: 2px solid var(--borda); font-size: .85rem; }
+.rastreio-lista li { padding: .15rem 0; }
+.rastreio-lista li:first-child { font-weight: 600; color: var(--verde-medio); }
 .status { display: inline-block; font-size: .78rem; font-weight: 600; padding: .25rem .65rem; border-radius: 999px; background: var(--papel-escuro); color: var(--tinta); }
 .status.verde { background: #DDEBDD; color: #23452F; }
 .status.dourado { background: #F6E5C1; color: #6A4A0C; }

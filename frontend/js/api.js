@@ -74,6 +74,13 @@ export function dataHora(iso) {
   return new Date(iso).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
+// Data sem hora (2026-12-18 → 18/12/2026), sem conversão de fuso
+export function dataCurta(iso) {
+  if (!iso) return "—";
+  const [ano, mes, dia] = String(iso).slice(0, 10).split("-");
+  return `${dia}/${mes}/${ano}`;
+}
+
 export function escapar(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, (c) => (
     { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
@@ -92,7 +99,9 @@ export const ROTULOS = {
     encarte: "Encarte", riscos_leves: "Riscos leves", edicao_nacional: "Edição nacional",
     edicao_importada: "Edição importada",
   },
-  pedido: { pago: "Pago", separando: "Separando", enviado: "Enviado" },
+  pedido: {
+    pago: "Pago", separando: "Separando", enviado: "Enviado", saiu_entrega: "Saiu para entrega", entregue: "Entregue",
+  },
   troca: {
     enviada: "Enviada", em_analise: "Em análise", contraproposta: "Contraproposta", aceita: "Aceita",
     recusada: "Recusada", recebida: "Recebida", concluida: "Concluída", cancelada: "Cancelada",

@@ -214,6 +214,19 @@ async def obter_pedido(
     return pedido
 
 
+@router.post("/pedidos/{pedido_id}/recebido", response_model=PedidoSaida, tags=["Pedidos"])
+async def recebi_meu_pedido(
+    pedido_id: int,
+    usuario: dict = Depends(usuario_do_token),
+    sessao: AsyncSession = Depends(obter_sessao),
+):
+    """O cliente confirma que recebeu o pedido enviado (status passa a "Entregue").
+
+    - **409**: o pedido ainda não foi enviado ou a entrega já foi registrada
+    """
+    return await compra.confirmar_recebimento(pedido_id, usuario, sessao)
+
+
 # ---- Administração ----------------------------------------------------------
 
 @router.get(
@@ -242,7 +255,13 @@ async def alterar_status(
     admin: dict = Depends(exigir_admin),
     sessao: AsyncSession = Depends(obter_sessao),
 ):
-    """Avança o status: Pago → Separando → Enviado. Registra quem alterou e quando."""
+    """Avança o status: Pago → Separando → Enviado → Saiu para entrega. Registra quem alterou e quando.
+
+    Ao marcar "Enviado", o pedido recebe o código de rastreio e a previsão de entrega.
+    "Saiu para entrega" faz o papel dos Correios na demonstração (eles também marcam
+    sozinhos no dia da previsão). "Entregue" é registrado pelos Correios (simulados)
+    ou pelo cliente, em "Recebi meu pedido".
+    """
     return await compra.alterar_status(pedido_id, entrada.status, admin, sessao)
 
 

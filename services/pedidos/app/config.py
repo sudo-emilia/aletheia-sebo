@@ -38,6 +38,15 @@ class Configuracao(BaseSettings):
     frete_mesma_cidade: Decimal = Decimal("10.00")
     frete_mesmo_estado: Decimal = Decimal("18.00")
     frete_outros_estados: Decimal = Decimal("28.00")
+    # Prazo de entrega simulado, em dias úteis, por região
+    prazo_mesma_cidade: int = 2
+    prazo_mesmo_estado: int = 4
+    prazo_outros_estados: int = 8
+    # Correios simulados: no dia da previsão, o pedido sai para entrega e é entregue
+    # nestes horários (hora local); a verificação roda a cada CORREIOS_INTERVALO segundos
+    correios_hora_saida: int = 8
+    correios_hora_entrega: int = 14
+    correios_intervalo: int = 60
 
 
 config = Configuracao()

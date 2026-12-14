@@ -1,7 +1,7 @@
 // Minha conta: pedidos, trocas, lista de desejos, crédito, endereços, dados e notificações.
 // A aba aberta fica na URL (?aba=...), usada também nos links dos e-mails.
 
-import { escapar, reais, dataHora, ROTULOS } from "/js/api.js";
+import { escapar, reais, dataHora, dataCurta, ROTULOS } from "/js/api.js";
 import {
   iniciarPagina, usuario, chamar, abrirLogin, avisar, confirmar, abrirJanela, capa, adicionarAoCarrinho,
   formularioEndereco, lerEndereco, resumoEndereco, atualizarSessao, sair, linkNotificacao,
@@ -88,7 +88,39 @@ document.addEventListener("aletheia:notificacao", (e) => {
 
 // ---- Pedidos ------------------------------------------------------------------
 
-const ETAPAS_PEDIDO = ["pago", "separando", "enviado"];
+const ETAPAS_PEDIDO = ["pago", "separando", "enviado", "saiu_entrega", "entregue"];
+
+// Etapas mostradas na linha do tempo: "Saiu para entrega" some quando a entrega foi registrada direto
+function etapas(p, quando) {
+  return ETAPAS_PEDIDO.filter((s) => !(s === "saiu_entrega" && p.status === "entregue" && !quando[s]));
+}
+
+// Rastreio simulado: aparece depois do envio, com o comprovante quando entregue
+function blocoRastreio(p) {
+  if (!p.codigo_rastreio) return "";
+  const entregue = p.status === "entregue";
+  const ultima = p.rastreio[0];
+  const cabecalho = entregue
+    ? `<strong>Entregue em ${escapar(dataHora(ultima.momento))}</strong>
+       <span class="small texto-suave d-block">${p.entrega_confirmada_por === "cliente" ? "Recebimento confirmado por você" : "Entrega informada pelos Correios"}</span>`
+    : `<strong>${escapar(ultima.descricao)}</strong>
+       <span class="small texto-suave d-block">${escapar(ultima.local)} · ${escapar(dataHora(ultima.momento))}</span>`;
+  return `
+    <div class="rastreio-caixa mb-3">
+      <div class="d-flex flex-wrap justify-content-between gap-2">
+        <div><i class="bi ${entregue ? "bi-box2-heart" : "bi-truck"}" aria-hidden="true"></i> ${cabecalho}</div>
+        <div class="text-md-end small">Código de rastreio<br><span class="codigo-rastreio">${escapar(p.codigo_rastreio)}</span>
+          ${entregue ? "" : `<br>Previsão: <strong>${escapar(dataCurta(p.previsao_entrega))}</strong>`}</div>
+      </div>
+      ${p.rastreio.length > 1 ? `
+        <ol class="rastreio-lista mt-2 mb-0" aria-label="Posições do rastreio">
+          ${p.rastreio.map((r) => `<li>${escapar(r.descricao)} <span class="texto-suave">· ${escapar(r.local)} · ${escapar(dataHora(r.momento))}</span></li>`).join("")}
+        </ol>` : ""}
+      ${entregue ? `<p class="small texto-suave mb-0 mt-2">Comprovante: pedido nº ${p.id} · ${escapar(p.codigo_rastreio)} · ${escapar(dataHora(ultima.momento))}</p>` : ""}
+      ${["enviado", "saiu_entrega"].includes(p.status) ? `
+        <button class="btn btn-verde btn-sm mt-2" type="button" data-recebi="${p.id}">Recebi meu pedido</button>` : ""}
+    </div>`;
+}
 
 async function abaPedidos() {
   const pedidos = await chamar("/api/pedidos/pedidos");
@@ -99,7 +131,8 @@ async function abaPedidos() {
   }
   area.innerHTML = pedidos.map((p) => {
     const quando = Object.fromEntries(p.historico.map((h) => [h.status, h.alterado_em]));
-    const indice = ETAPAS_PEDIDO.indexOf(p.status);
+    const lista = etapas(p, quando);
+    const indice = lista.indexOf(p.status);
     return `
       <article class="caixa mb-3" id="pedido-${p.id}">
         <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
@@ -108,8 +141,9 @@ async function abaPedidos() {
             <span class="small texto-suave">${escapar(ROTULOS.pagamento[p.metodo_pagamento])}${p.cartao_final ? ` final ${escapar(p.cartao_final)}` : ""}</span></div>
         </div>
         <ol class="linha-tempo mb-3" aria-label="Situação do pedido: ${escapar(ROTULOS.pedido[p.status])}">
-          ${ETAPAS_PEDIDO.map((s, i) => `<li class="${i <= indice ? "feito" : ""}">${ROTULOS.pedido[s]}${quando[s] ? `<br><span class="fw-normal">${escapar(data(quando[s]))}</span>` : ""}</li>`).join("")}
+          ${lista.map((s, i) => `<li class="${i <= indice ? "feito" : ""}">${ROTULOS.pedido[s]}${quando[s] ? `<br><span class="fw-normal">${escapar(data(quando[s]))}</span>` : ""}</li>`).join("")}
         </ol>
+        ${blocoRastreio(p)}
         <button class="btn btn-link btn-sm p-0" type="button" data-bs-toggle="collapse" data-bs-target="#det-pedido-${p.id}" aria-expanded="false" aria-controls="det-pedido-${p.id}">Ver detalhes</button>
         <div class="collapse" id="det-pedido-${p.id}">
           <ul class="list-unstyled mt-3 mb-2">
@@ -128,6 +162,19 @@ async function abaPedidos() {
         </div>
       </article>`;
   }).join("");
+  $$("[data-recebi]", area).forEach((b) => (b.onclick = async () => {
+    const ok = await confirmar("Confirmar que o pedido chegou? A entrega fica registrada com a data e a hora de agora.",
+      { botao: "Recebi meu pedido" });
+    if (!ok) return;
+    b.disabled = true;
+    try {
+      await chamar(`/api/pedidos/pedidos/${b.dataset.recebi}/recebido`, { metodo: "POST" });
+      avisar("Entrega confirmada. Boas leituras!");
+    } catch (erro) {
+      avisar(erro.message, "erro");
+    }
+    abaPedidos().catch(falha);
+  }));
 }
 
 // ---- Trocas ---------------------------------------------------------------------

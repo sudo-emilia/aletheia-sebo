@@ -6,6 +6,7 @@ texto definido aqui são ignorados por este serviço.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 
 
 @dataclass
@@ -21,6 +22,20 @@ def reais(valor) -> str:
     """Valor no formato brasileiro: R$ 1.234,56."""
     texto = f"{float(valor):,.2f}"
     return "R$ " + texto.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def data_br(iso: str | None) -> str:
+    """Data ISO (2026-12-18) no formato 18/12/2026."""
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y")
+
+
+def data_hora_br(iso: str | None) -> str:
+    """Data e hora ISO no formato 18/12/2026 às 14:20."""
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso).strftime("%d/%m/%Y às %H:%M")
 
 
 def _com_mensagem(texto: str, mensagem: str | None) -> str:
@@ -91,7 +106,24 @@ def _pedido(tipo: str, d: dict) -> Aviso | None:
         if d.get("status") == "separando":
             return Aviso("usuario", "Pedido em separação", f"Estamos separando o pedido nº {numero}.", *ref)
         if d.get("status") == "enviado":
-            return Aviso("usuario", "Pedido enviado", f"O pedido nº {numero} está a caminho.", *ref)
+            texto = f"O pedido nº {numero} está a caminho."
+            if d.get("codigo_rastreio"):
+                texto += f" Código de rastreio: {d['codigo_rastreio']}."
+            if d.get("previsao_entrega"):
+                texto += f" Previsão de entrega: {data_br(d['previsao_entrega'])}."
+            return Aviso("usuario", "Pedido enviado", texto, *ref)
+    if tipo == "pedido.saiu_entrega":
+        return Aviso("usuario", "Saiu para entrega",
+                     f"O pedido nº {numero} saiu para entrega e chega hoje.", *ref)
+    if tipo == "pedido.entregue":
+        quando = data_hora_br(d.get("entregue_em"))
+        if d.get("destinatario") == "admins":
+            quem = d.get("destinatario_nome") or "o cliente"
+            origem = "confirmada pelo cliente" if d.get("confirmada_por") == "cliente" else "informada pelos Correios"
+            return Aviso("admins", "Pedido entregue",
+                         f"Pedido nº {numero} entregue a {quem} em {quando} ({origem}).", *ref)
+        return Aviso("usuario", "Pedido entregue",
+                     f"O pedido nº {numero} foi entregue em {quando}. Boas leituras!", *ref)
     return None
 
 

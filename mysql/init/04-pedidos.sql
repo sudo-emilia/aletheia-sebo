@@ -27,18 +27,22 @@ CREATE TABLE IF NOT EXISTS pedidos (
     usuario_id        INT           NOT NULL,
     endereco_id       INT           NULL,
     endereco          JSON          NOT NULL COMMENT 'Cópia do endereço no momento da compra',
-    status            ENUM('pago', 'separando', 'enviado') NOT NULL DEFAULT 'pago',
+    status            ENUM('pago', 'separando', 'enviado', 'saiu_entrega', 'entregue') NOT NULL DEFAULT 'pago',
     metodo_pagamento  ENUM('pix', 'cartao', 'credito') NOT NULL COMMENT 'Pagamento simulado; credito quando o crédito de troca cobre tudo',
     cartao_final      CHAR(4)       NULL,
     subtotal          DECIMAL(10,2) NOT NULL,
     frete             DECIMAL(10,2) NOT NULL,
     credito_usado     DECIMAL(10,2) NOT NULL DEFAULT 0 COMMENT 'Crédito de troca aplicado',
     total             DECIMAL(10,2) NOT NULL,
+    codigo_rastreio   CHAR(13)      NULL COMMENT 'Código fictício no formato dos Correios, gerado no envio',
+    previsao_entrega  DATE          NULL COMMENT 'Dias úteis conforme a região do destino',
+    entrega_confirmada_por ENUM('correios', 'cliente') NULL COMMENT 'Quem registrou a entrega',
     criado_em         DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
     atualizado_em     DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
     CONSTRAINT fk_pedidos_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id),
     CONSTRAINT fk_pedidos_endereco FOREIGN KEY (endereco_id) REFERENCES enderecos (id) ON DELETE SET NULL,
+    UNIQUE KEY uq_pedidos_rastreio (codigo_rastreio),
     INDEX idx_pedidos_usuario (usuario_id),
     INDEX idx_pedidos_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -64,8 +68,8 @@ CREATE TABLE IF NOT EXISTS itens_pedido (
 CREATE TABLE IF NOT EXISTS pedidos_historico (
     id                 INT AUTO_INCREMENT PRIMARY KEY,
     pedido_id          INT          NOT NULL,
-    status             ENUM('pago', 'separando', 'enviado') NOT NULL,
-    alterado_por       INT          NULL COMMENT 'Administrador; vazio quando é o próprio sistema',
+    status             ENUM('pago', 'separando', 'enviado', 'saiu_entrega', 'entregue') NOT NULL,
+    alterado_por       INT          NULL COMMENT 'Administrador, ou o cliente ao confirmar o recebimento; vazio quando é o próprio sistema',
     alterado_por_nome  VARCHAR(120) NULL,
     alterado_em        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
