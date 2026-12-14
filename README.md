@@ -846,7 +846,11 @@ Os scripts de `mysql/init/` são executados pelo MySQL somente quando o volume d
 
 O administrador inicial é criado apenas quando o e-mail de `ADMIN_EMAIL` ainda não existe no banco. Uma mudança de `ADMIN_SENHA` no `.env` não altera a senha de uma conta já criada.
 
-Verificação do balanceamento e do cache:
+#### Testes dos mecanismos distribuídos
+
+Os comandos abaixo mostram, no ambiente local, cada mecanismo distribuído do sistema em funcionamento. As respostas são formatadas com `jq`, e as chamadas autenticadas usam o token de login de cada conta, guardado em uma variável (`TOKEN`, `ANA`, `BIA`, `ADMIN`).
+
+**Balanceamento entre as réplicas e cache:**
 
 ```bash
 # Réplica que respondeu (alterna entre catalogo-1, 2 e 3) e origem dos dados
@@ -857,7 +861,7 @@ docker compose stop catalogo-2
 docker compose start catalogo-2
 ```
 
-Verificação do login e da proteção das rotas de administração:
+**Login e proteção das rotas de administração:**
 
 ```bash
 # Login do administrador inicial (dados do .env); o token fica na variável TOKEN
@@ -872,7 +876,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X DELETE http://localhost/api/catalogo
 curl -s -H "Authorization: Bearer $TOKEN" http://localhost/api/usuarios/me
 ```
 
-Verificação da concorrência no exemplar único (duas contas de cliente, `ANA` e `BIA` com os tokens de cada uma):
+**Concorrência no exemplar único** (duas contas de cliente, `ANA` e `BIA`, com os tokens de cada uma):
 
 ```bash
 # As duas tentam colocar o mesmo vinil (id 9) no carrinho ao mesmo tempo: uma recebe 200, a outra 409
@@ -885,7 +889,7 @@ done; wait
 docker compose exec redis sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning --scan --pattern "reserva:*"'
 ```
 
-Verificação das filas e da tolerância a falhas do RabbitMQ:
+**Filas e tolerância a falhas do RabbitMQ:**
 
 ```bash
 # Mensagens em cada fila (também visíveis no painel http://localhost:15672)
@@ -897,7 +901,7 @@ curl -s http://localhost/api/trocas/eventos/estatisticas   # "pendentes" aumenta
 docker compose start rabbitmq                              # os pendentes são publicados
 ```
 
-Verificação das notificações em tempo real, no console do navegador (F12) com o site aberto em `http://localhost` e o token de um usuário:
+**Notificações em tempo real**, no console do navegador (F12) com o site aberto em `http://localhost` e o token de um usuário:
 
 ```javascript
 const ws = new WebSocket(`ws://${location.host}/api/notificacoes/ws`);
@@ -907,7 +911,7 @@ ws.onmessage = (e) => console.log(JSON.parse(e.data));
 
 Cada decisão de troca ou mudança de status de pedido daquele usuário aparece no console na hora.
 
-Verificação da lista de desejos (tokens `ANA` e `ADMIN`; o console do navegador conectado como Ana mostra o aviso):
+**Lista de desejos** (tokens `ANA` e `ADMIN`; o console do navegador conectado como Ana mostra o aviso):
 
 ```bash
 # Ana marca um produto com ♥
@@ -923,7 +927,7 @@ curl -s -H "Authorization: Bearer $ANA" http://localhost/api/desejos/desejos
 curl -s http://localhost/api/desejos/estatisticas
 ```
 
-Verificação do status do sistema (token `ADMIN`):
+**Status do sistema** (token `ADMIN`):
 
 ```bash
 # Situação geral e réplicas do catálogo no ar
@@ -935,7 +939,7 @@ curl -s -H "Authorization: Bearer $ADMIN" http://localhost/api/painel/status | j
 docker compose start catalogo-2
 ```
 
-Verificação dos e-mails e da fila `email`:
+**E-mails e fila `email`:**
 
 ```bash
 # Mensagens tratadas por cada consumidor
@@ -948,7 +952,7 @@ docker compose exec rabbitmq rabbitmqctl list_queues name messages   # "email" a
 docker compose start mailpit
 ```
 
-Verificação da entrega simulada (tokens `ANA` e `ADMIN`; pedido 1 da Ana já marcado como "Separando"):
+**Entrega simulada** (tokens `ANA` e `ADMIN`; pedido 1 da Ana já marcado como "Separando"):
 
 ```bash
 # Envio: o pedido recebe o código de rastreio e a previsão de entrega
