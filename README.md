@@ -123,9 +123,11 @@ A função de cada container está na tabela [Serviços](#serviços), e o funcio
 ```
 aletheia-sebo/
 ├── docker-compose.yml        # Definição de todos os containers
+├── docker-compose.aws.yml    # Ajustes do servidor da AWS (HTTPS e memória do MySQL)
 ├── .env.example              # Modelo das variáveis de ambiente
 ├── nginx/
-│   └── local/                # Configuração HTTP do ambiente local
+│   ├── local/                # Configuração HTTP do ambiente local
+│   └── aws/                  # Configuração HTTPS do servidor da AWS
 ├── mysql/
 │   └── init/                 # Tabelas e acervo inicial, criados com o banco
 ├── services/
@@ -966,4 +968,153 @@ curl -s -X POST http://localhost/api/pedidos/pedidos/1/recebido -H "Authorizatio
 
 ### 6.2. Deploy na AWS
 
-Em desenvolvimento.
+O sistema fica hospedado em uma instância EC2 da AWS Academy e roda com o mesmo `docker-compose.yml` do ambiente local. O endereço público é **https://aletheia-sebo.duckdns.org**.
+
+```mermaid
+flowchart LR
+    U[Navegador] -. "1. consulta o nome" .-> D[DuckDNS<br/>aletheia-sebo.duckdns.org]
+    D -. "54.209.26.248" .-> U
+    U -->|"2. HTTPS (443)"| IP[IP elástico<br/>54.209.26.248]
+    subgraph EC2[Instância EC2 · Debian 13 · t3.micro]
+        N[Nginx<br/>certificado Let's Encrypt] --> S[Containers do<br/>Docker Compose]
+        CB[Certbot<br/>renovação automática] -.-> N
+    end
+    IP --> N
+```
+
+#### Infraestrutura
+
+| Item | Configuração |
+|---|---|
+| Instância | EC2 t3.micro (2 vCPUs, 1 GB de RAM), Debian 13, região us-east-1 |
+| Disco | 20 GiB (gp3) |
+| Memória extra | Swap de 4 GB em arquivo (`/swapfile`), ativado a cada inicialização |
+| IP fixo | IP elástico `54.209.26.248`: o endereço não muda quando o laboratório é reiniciado |
+| Domínio | `aletheia-sebo.duckdns.org`, do serviço gratuito DuckDNS, apontando para o IP elástico |
+| Grupo de segurança | SSH (22) liberado só para o IP do desenvolvedor; HTTP (80) e HTTPS (443) abertos |
+| Certificado | Let's Encrypt, emitido e renovado pelo Certbot |
+
+#### Arquivos usados só no servidor
+
+| Arquivo | O que faz |
+|---|---|
+| `docker-compose.aws.yml` | Complementa o `docker-compose.yml`: publica a porta 443 do Nginx, monta os certificados (`/etc/letsencrypt`, somente leitura) e reduz o uso de memória do MySQL (buffer do InnoDB de 64 MB e Performance Schema desligado), já que a instância tem 1 GB de RAM |
+| `nginx/aws/default.conf` | Mesmas rotas da configuração local, servidas por HTTPS (TLS 1.2 e 1.3, HTTP/2). A porta 80 redireciona para o endereço `https://` (301), exceto `/saude`. O certificado tem nome fixo (`aletheia`), então a configuração não depende do domínio |
+| `.env` do servidor | Não versionado. Tem senhas próprias, diferentes das do ambiente local, e as variáveis `NGINX_MODO=aws`, `SITE_URL=https://aletheia-sebo.duckdns.org` e `COMPOSE_FILE=docker-compose.yml:docker-compose.aws.yml` (com ela, o `docker compose` usa os dois arquivos sem a opção `-f`) |
+
+#### Instalação
+
+Os comandos abaixo são executados no servidor, depois da conexão por SSH (usuário `admin`, padrão das imagens Debian na AWS).
+
+**1. Swap**, para que os 16 containers e a construção das imagens caibam em 1 GB de RAM:
+
+```bash
+sudo fallocate -l 4G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab      # ativa o swap a cada inicialização
+echo 'vm.swappiness=10' | sudo tee /etc/sysctl.d/99-swap.conf     # swap usado só quando a RAM acaba
+sudo sysctl --system
+```
+
+**2. Docker e Git**, pelo repositório oficial do Docker para Debian ([documentação](https://docs.docker.com/engine/install/debian/)):
+
+```bash
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl git
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker     # o Docker inicia junto com o servidor
+sudo usermod -aG docker admin          # uso do docker sem sudo, a partir do próximo login
+```
+
+**3. Código e variáveis de ambiente**, com senhas geradas no próprio servidor:
+
+```bash
+git clone https://github.com/sudo-emilia/aletheia-sebo.git
+cd aletheia-sebo
+cp .env.example .env
+chmod 600 .env
+sed -i "s|^MYSQL_ROOT_PASSWORD=.*|MYSQL_ROOT_PASSWORD=$(openssl rand -hex 16)|" .env
+sed -i "s|^MYSQL_PASSWORD=.*|MYSQL_PASSWORD=$(openssl rand -hex 16)|" .env
+sed -i "s|^REDIS_PASSWORD=.*|REDIS_PASSWORD=$(openssl rand -hex 16)|" .env
+sed -i "s|^JWT_SEGREDO=.*|JWT_SEGREDO=$(openssl rand -hex 32)|" .env
+sed -i "s|^RABBITMQ_PASSWORD=.*|RABBITMQ_PASSWORD=$(openssl rand -hex 16)|" .env
+sed -i "s|^ADMIN_SENHA=.*|ADMIN_SENHA=$(openssl rand -hex 8)|" .env
+echo 'COMPOSE_FILE=docker-compose.yml:docker-compose.aws.yml' >> .env
+```
+
+**4. Primeira inicialização.** A construção das imagens leva cerca de 10 minutos na t3.micro. Com o `nohup`, ela continua mesmo se a conexão SSH cair, e o andamento fica no arquivo `~/build.log`:
+
+```bash
+nohup sh -c 'docker compose build && docker compose up -d' > ~/build.log 2>&1 &
+tail -f ~/build.log
+```
+
+**5. Certificado HTTPS.** O Nginx roda dentro de um container, então o Certbot é usado no modo `standalone`: ele próprio responde à verificação do Let's Encrypt na porta 80, enquanto o Nginx fica parado por alguns segundos (`--pre-hook` e `--post-hook`). Os dois comandos ficam guardados e são repetidos nas renovações. Quando o Nginx é instalado direto no servidor, o Certbot pode editar a configuração sozinho com o plugin `--nginx` ([guia de referência](https://coder.com/docs/code-server/guide#using-lets-encrypt-with-nginx)); aqui, a configuração HTTPS fica versionada em `nginx/aws/`.
+
+```bash
+sudo apt-get install -y certbot
+sudo certbot certonly --standalone -d aletheia-sebo.duckdns.org --cert-name aletheia \
+  --agree-tos --register-unsafely-without-email \
+  --pre-hook "docker stop aletheia-nginx-1" --post-hook "docker start aletheia-nginx-1"
+```
+
+**6. HTTPS no Nginx:**
+
+```bash
+sed -i 's|^NGINX_MODO=.*|NGINX_MODO=aws|' .env
+sed -i 's|^SITE_URL=.*|SITE_URL=https://aletheia-sebo.duckdns.org|' .env
+docker compose run --rm --no-deps nginx nginx -t    # confere a configuração HTTPS antes de aplicar
+docker compose up -d                                # recria o Nginx (porta 443) e o serviço de e-mail (novo SITE_URL)
+```
+
+**7. Renovação automática.** O certificado vale 90 dias. O pacote do Certbot instala o agendamento `certbot.timer`, que roda duas vezes por dia e renova o certificado quando faltam menos de 30 dias para o vencimento. O `--post-hook` religa o Nginx, que passa a usar o certificado novo.
+
+```bash
+systemctl list-timers certbot.timer    # próxima execução do agendamento
+sudo certbot renew --dry-run           # simulação da renovação
+```
+
+#### Verificação
+
+```bash
+curl -sI http://aletheia-sebo.duckdns.org | head -2    # 301, redirecionamento para https://
+curl -sI https://aletheia-sebo.duckdns.org | head -1   # HTTP/2 200
+docker compose ps                                      # 16 containers no ar
+free -h                                                # memória e swap em uso
+```
+
+Com os 16 containers no ar, o servidor usa cerca de 750 MB de RAM e 1 GB de swap, sem reinícios por falta de memória. As 3 réplicas do catálogo e as 2 de pedidos são mantidas.
+
+#### Endereços na AWS
+
+| Endereço | O que é |
+|---|---|
+| https://aletheia-sebo.duckdns.org | Site |
+| https://aletheia-sebo.duckdns.org/admin/ | Painel administrativo |
+| https://aletheia-sebo.duckdns.org/admin/status.html | Status do sistema |
+| https://aletheia-sebo.duckdns.org/api/catalogo/docs | Documentação da API do catálogo (os demais serviços seguem os mesmos caminhos do ambiente local) |
+
+O painel do RabbitMQ e a caixa do Mailpit são publicados só no próprio servidor (`127.0.0.1`). O acesso a eles é feito por um túnel SSH, que leva as portas do servidor para o computador local; com o túnel aberto, os painéis ficam em http://localhost:15672 e http://localhost:8025:
+
+```bash
+ssh -i CHAVE.pem -L 15672:localhost:15672 -L 8025:localhost:8025 admin@54.209.26.248
+```
+
+#### Atualização e reinício
+
+Depois de mudanças no repositório, o servidor é atualizado com:
+
+```bash
+cd ~/aletheia-sebo
+git pull
+docker compose up -d --build
+```
+
+Quando o laboratório da AWS Academy é iniciado (Start Lab), a instância liga com o mesmo IP elástico. Como o Docker inicia junto com o servidor e os containers usam `restart: always`, o site volta sozinho em alguns minutos, já com HTTPS.
